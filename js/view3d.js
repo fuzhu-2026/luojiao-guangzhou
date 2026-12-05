@@ -672,12 +672,23 @@
     return kept;
   }
 
+  // 由专属体量构建器接管的地标 tag（其余仍走通用实例化盒楼）
+  const LM_TAGS = new Set([
+    "canton-tower", "station", "station-clock", "zhongshan-hall", "zhenhai",
+    "sacred-heart", "customs", "opera", "haixinsha-seat", "five-rams",
+    "zhongda-gate", "zhongda-pillar-l", "zhongda-pillar-r",
+    "arch-pillar-l", "arch-pillar-r", "baiyun-pavilion", "stadium", "expo",
+    "cbd", "cbd-tower-a", "cbd-tower-b", "cbd-tower-c", "cbd-tower-d"
+  ]);
+
   function buildBuildings() {
     const colliders = dedupeColliders(M.getColliders());
     const boxes = [];
+    const marks = {};
     let tower = null;
     colliders.forEach((c, i) => {
       if (c.tag === "canton-tower") { tower = c; return; }
+      if (c.tag && LM_TAGS.has(c.tag)) { marks[c.tag] = c; return; }
       boxes.push({ c: c, i: i, h: heightFor(c, i) });
     });
 
@@ -801,6 +812,7 @@
       scene.add(srMesh);
     }
 
+    buildLandmarkVolumes(marks);
     if (tower) buildCantonTower(tower);
   }
 
@@ -916,6 +928,295 @@
     const tip = new T.Mesh(new T.SphereGeometry(1.4, 8, 6), new T.MeshBasicMaterial({ color: 0xd96a4f }));
     tip.position.set(cx, bodyH + 74, cz);
     scene.add(tip);
+    // 观景平台增补：更低的两层胶囊形环（150/190），与顶部 214 平台呼应
+    [150, 190].forEach(y => {
+      const rg2 = new T.TorusGeometry(radiusAt(y) * 1.1, 1.1, 6, 28);
+      rg2.rotateX(Math.PI / 2);
+      rg2.scale(EX, 1, 1);
+      const ring2 = new T.Mesh(rg2, ringMat);
+      ring2.position.set(cx, y, cz);
+      scene.add(ring2);
+    });
+    // 底部碟形基座
+    const baseGeo = new T.CylinderGeometry(radiusAt(2) * 1.5, radiusAt(2) * 1.7, 2.2, 24);
+    baseGeo.scale(EX, 1, 1);
+    const baseDish = new T.Mesh(baseGeo, ringMat);
+    baseDish.position.set(cx, 1.1, cz);
+    scene.add(baseDish);
+    // 天线细节：三级收细 + 白色频闪灯珠
+    const mastSec = new T.Mesh(new T.CylinderGeometry(0.5, 0.9, 8, 8), mast.material);
+    mastSec.position.set(cx, bodyH + 6.6, cz);
+    scene.add(mastSec);
+    const strobe = new T.Mesh(new T.SphereGeometry(0.9, 6, 4), new T.MeshBasicMaterial({ color: 0xf2f4f0 }));
+    strobe.position.set(cx, bodyH + 61, cz);
+    scene.add(strobe);
+  }
+
+  // ---------------------------------------------------------
+  // 地标专属体量：广州站 / 中山纪念堂 / 镇海楼 / 石室 / 粤海关 /
+  // 大剧院 / 海心沙 / 五羊 / 中大牌坊 / 北京路牌坊 / 体育场 / 琶洲 / CBD 塔
+  // 全部网格共享单位几何与材质，控制 draw call 增量。
+  // ---------------------------------------------------------
+  let lmRes = null;
+  function lmR() {
+    if (lmRes) return lmRes;
+    const g = {
+      box: new T.BoxGeometry(1, 1, 1),
+      cyl: new T.CylinderGeometry(0.5, 0.5, 1, 12),
+      oct: new T.CylinderGeometry(0.5, 0.5, 1, 8),
+      roof: new T.ConeGeometry(0.5, 1, 8),
+      cone: new T.ConeGeometry(0.5, 1, 6),
+      sph: new T.SphereGeometry(0.5, 10, 8)
+    };
+    g.box.translate(0, 0.5, 0);
+    g.cyl.translate(0, 0.5, 0);
+    g.oct.translate(0, 0.5, 0);
+    g.roof.translate(0, 0.5, 0);
+    g.cone.translate(0, 0.5, 0);
+    const mat = (hex) => new T.MeshLambertMaterial({ color: hex });
+    lmRes = {
+      g: g,
+      m: {
+        red: mat(0xa9553f), red2: mat(0x994a37), green: mat(0x4d6a56),
+        blue: mat(0x3f6b7e), white: mat(0xe8e0cc), stone: mat(0xcbbfa4),
+        cream: mat(0xded2b6), glass: mat(0x7f9b98), glass2: mat(0x93aaa1),
+        granite: mat(0xb7ab90), dark: mat(0x5a5f58), gold: mat(0xb9a57c),
+        silver: mat(0x9aa5a2), field: mat(0x8fa685)
+      }
+    };
+    return lmRes;
+  }
+  function lmAdd(parent, geo, mat, x, y, z, w, h, d) {
+    const m = new T.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.scale.set(w, h, d);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+  function lmBox(parent, mat, x, y, z, w, h, d) {
+    return lmAdd(parent, lmR().g.box, mat, x, y, z, w, h, d);
+  }
+  function lmCyl(parent, mat, x, y, z, r, h) {
+    return lmAdd(parent, lmR().g.cyl, mat, x, y, z, r * 2, h, r * 2);
+  }
+  function lmOct(parent, mat, x, y, z, r, h) {
+    return lmAdd(parent, lmR().g.oct, mat, x, y, z, r * 2, h, r * 2);
+  }
+  function lmRoof(parent, mat, x, y, z, r, h) {
+    return lmAdd(parent, lmR().g.roof, mat, x, y, z, r * 2, h, r * 2);
+  }
+
+  function buildLandmarkVolumes(marks) {
+    const grp = new T.Group();
+    const R = lmR(), M = R.m;
+    Object.keys(marks).forEach(tag => {
+      const c = marks[tag];
+      const cx = c.x + c.w / 2;
+      const cz = c.y + c.h / 2;
+      switch (tag) {
+        case "station": {
+          // 广州站：米白站房 + 绿琉璃大屋顶 + 站前钟楼 + 广场台阶
+          lmBox(grp, M.cream, cx, 0, cz, c.w * 0.94, 14, c.h * 0.72);
+          lmBox(grp, M.green, cx, 14, cz, c.w * 0.88, 1.6, c.h * 0.64);
+          lmBox(grp, M.cream, cx, 15.6, cz, c.w * 0.52, 6, c.h * 0.36);
+          lmBox(grp, M.green, cx, 21.6, cz, c.w * 0.56, 1.2, c.h * 0.38);
+          lmBox(grp, M.stone, cx, 0, cz + c.h * 0.46, c.w, 0.8, 6);
+          // 站前钟楼（原 station-clock 矩形在去重时会并入本站，故在此一并建造）
+          const tcX = cx - c.w * 0.18, tcZ = cz - c.h * 0.18;
+          lmBox(grp, M.cream, tcX, 0, tcZ, 14, 40, 14);
+          lmBox(grp, M.green, tcX, 40, tcZ, 16, 2.4, 16);
+          lmBox(grp, M.cream, tcX, 42.4, tcZ, 9, 12, 9);
+          lmRoof(grp, M.green, tcX, 54.4, tcZ, 6, 6);
+          lmAdd(grp, R.g.sph, M.white, tcX, 47, tcZ + 4.6, 5, 5, 0.6);
+          break;
+        }
+        case "station-clock": {
+          // 站前钟楼：塔身 + 钟面 + 绿顶
+          lmBox(grp, M.cream, cx, 0, cz, c.w * 0.62, 40, c.h * 0.62);
+          lmBox(grp, M.green, cx, 40, cz, c.w * 0.72, 2.2, c.h * 0.72);
+          lmBox(grp, M.cream, cx, 42.2, cz, c.w * 0.4, 12, c.h * 0.4);
+          lmRoof(grp, M.green, cx, 54.2, cz, c.w * 0.26, 6);
+          lmAdd(grp, R.g.sph, M.white, cx, 47, cz + c.h * 0.21, 5, 5, 0.6);
+          break;
+        }
+        case "zhongshan-hall": {
+          // 中山纪念堂：白墙方体 + 上部八角体 + 宝蓝攒尖顶 + 宝顶
+          lmBox(grp, M.white, cx, 0, cz, c.w * 0.9, 12, c.h * 0.8);
+          lmOct(grp, M.white, cx, 12, cz, c.w * 0.42, 6);
+          lmRoof(grp, M.blue, cx, 18, cz, c.w * 0.52, 12);
+          lmBox(grp, M.gold, cx, 30, cz, 2, 4, 2);
+          break;
+        }
+        case "zhenhai": {
+          // 镇海楼：五层红墙逐层收分 + 绿瓦檐
+          let y0 = 0;
+          const w0 = c.w * 0.9, d0 = c.h * 0.9;
+          for (let i = 0; i < 5; i++) {
+            const k = 1 - i * 0.13;
+            const hw = w0 * k, hd = d0 * k;
+            lmBox(grp, i % 2 ? M.red2 : M.red, cx, y0, cz, hw, 7, hd);
+            lmBox(grp, M.green, cx, y0 + 7, cz, hw * 1.14, 1.2, hd * 1.14);
+            y0 += 8.2;
+          }
+          break;
+        }
+        case "sacred-heart": {
+          // 石室圣心大教堂：中殿 + 双尖塔
+          lmBox(grp, M.cream, cx, 0, cz, c.w * 0.6, 16, c.h * 0.6);
+          lmBox(grp, M.cream, cx, 16, cz, c.w * 0.5, 4, c.h * 0.5);
+          [-0.34, 0.34].forEach(dx => {
+            const tx = cx + c.w * dx;
+            lmBox(grp, M.cream, tx, 0, cz + c.h * 0.16, 6, 34, 6);
+            lmAdd(grp, R.g.cone, M.dark, tx, 34, cz + c.h * 0.16, 9.2, 12, 9.2);
+          });
+          lmAdd(grp, R.g.cone, M.dark, cx, 20, cz, 5.6, 6, 5.6);
+          break;
+        }
+        case "customs": {
+          // 粤海关大钟楼：门廊主体 + 钟楼 + 小顶 + 钟面
+          lmBox(grp, M.cream, cx, 0, cz, c.w * 0.9, 12, c.h * 0.8);
+          lmBox(grp, M.stone, cx, 12, cz, c.w * 0.7, 1.2, c.h * 0.7);
+          lmBox(grp, M.cream, cx, 13.2, cz, c.w * 0.5, 18, c.h * 0.5);
+          lmRoof(grp, M.cream, cx, 31.2, cz, c.w * 0.3, 4.4);
+          lmAdd(grp, R.g.sph, M.white, cx, 22.5, cz + c.h * 0.17, 3.2, 3.2, 0.4);
+          break;
+        }
+        case "opera": {
+          // 广州大剧院：圆润双砾体量
+          const s1 = lmAdd(grp, R.g.sph, M.cream, cx - c.w * 0.16, 0.4, cz, c.w * 0.66, 14, c.h * 0.8);
+          s1.scale.y = 14;
+          lmAdd(grp, R.g.sph, M.cream, cx + c.w * 0.3, 0.4, cz + c.h * 0.16, c.w * 0.5, 10, c.h * 0.6);
+          break;
+        }
+        case "haixinsha-seat": {
+          // 海心沙：船形看台 + 两片帆棚
+          lmBox(grp, M.white, cx, 0, cz, c.w * 0.9, 8, c.h * 0.5);
+          lmBox(grp, M.glass, cx, 8, cz, c.w * 0.8, 1.2, c.h * 0.4);
+          [-0.3, 0.3].forEach(dx => {
+            const sail = new T.Mesh(R.g.cone, M.cream);
+            sail.scale.set(c.w * 0.32, 16, c.h * 0.5);
+            sail.rotation.z = dx > 0 ? 0.55 : -0.55;
+            sail.position.set(cx + c.w * dx, 8, cz);
+            sail.castShadow = true;
+            grp.add(sail);
+          });
+          break;
+        }
+        case "five-rams": {
+          // 五羊石像：两级花岗岩台座 + 五只小羊体块
+          lmOct(grp, M.granite, cx, 0, cz, c.w * 0.42, 3);
+          lmOct(grp, M.granite, cx, 3, cz, c.w * 0.34, 2.2);
+          const posList = [[-0.3, -0.2], [0.3, -0.2], [0, 0.3], [-0.16, 0.1], [0.16, 0.1]];
+          posList.forEach(p => {
+            lmAdd(grp, R.g.sph, M.white, cx + c.w * p[0], 6.6, cz + c.h * p[1], 4.4, 3, 2.6);
+            lmAdd(grp, R.g.sph, M.white, cx + c.w * p[0] + 2, 8.6, cz + c.h * p[1] + 1, 2, 2.2, 1.8);
+          });
+          break;
+        }
+        case "zhongda-gate": {
+          // 中山大学牌坊：红柱 + 绿檐 + 匾额
+          const gz = cz + c.h * 0.2;
+          lmBox(grp, M.red, cx - c.w * 0.42, 0, gz, 3, 18, 3);
+          lmBox(grp, M.red, cx + c.w * 0.42, 0, gz, 3, 18, 3);
+          lmBox(grp, M.green, cx, 18, gz, c.w * 0.92, 1.6, 4);
+          lmBox(grp, M.red, cx, 19.6, gz, c.w * 0.5, 1.2, 2.4);
+          break;
+        }
+        case "arch-pillar-l": {
+          // 北京路牌坊：以左柱为准同时建两侧柱与横梁
+          const right = marks["arch-pillar-r"];
+          if (!right) break;
+          const x1 = c.x + c.w / 2, x2 = right.x + right.w / 2;
+          const zz = c.y + c.h / 2;
+          const midX = (x1 + x2) / 2;
+          lmBox(grp, M.red, x1, 0, zz, c.w * 0.8, 16, c.h * 0.5);
+          lmBox(grp, M.red, x2, 0, right.y + right.h / 2, right.w * 0.8, 16, right.h * 0.5);
+          lmBox(grp, M.green, midX, 16, zz, (x2 - x1) + 2, 1.6, 4);
+          lmBox(grp, M.gold, midX, 17.6, zz, (x2 - x1) * 0.7, 1, 1.4);
+          break;
+        }
+        case "baiyun-pavilion": {
+          // 白云山摩星岭小亭：石台 + 八柱 + 绿锥顶
+          lmOct(grp, M.stone, cx, 0, cz, c.w * 0.5, 1.6);
+          for (let i = 0; i < 8; i++) {
+            const a = i / 8 * Math.PI * 2;
+            lmBox(grp, M.red, cx + Math.cos(a) * c.w * 0.3, 1.6, cz + Math.sin(a) * c.h * 0.3, 0.9, 5, 0.9);
+          }
+          lmRoof(grp, M.green, cx, 6.6, cz, c.w * 0.52, 4);
+          break;
+        }
+        case "stadium": {
+          // 天河体育中心：椭圆碗 + 看台环 + 球场
+          lmCyl(grp, M.glass2, cx, 0, cz, Math.max(c.w, c.h) * 0.26, 7);
+          lmCyl(grp, M.stone, cx, 6.4, cz, Math.max(c.w, c.h) * 0.3, 1.6);
+          lmCyl(grp, M.field, cx, 7.4, cz, Math.max(c.w, c.h) * 0.2, 0.8);
+          break;
+        }
+        case "expo": {
+          // 琶洲会展：六馆波浪顶
+          const n = 6;
+          for (let i = 0; i < n; i++) {
+            const bx = c.x + c.w * (i + 0.5) / n;
+            const hallW = (c.w / n) * 0.82;
+            lmBox(grp, M.white, bx, 0, cz, hallW, 12, c.h * 0.8);
+            const roofMesh = new T.Mesh(R.g.cyl, M.white);
+            roofMesh.scale.set(10, hallW, c.h * 0.8);
+            roofMesh.rotation.z = Math.PI / 2;
+            roofMesh.position.set(bx, 12, cz);
+            roofMesh.castShadow = true;
+            grp.add(roofMesh);
+          }
+          break;
+        }
+        case "cbd": {
+          // 珠江新城天际线：西塔弧冠 / 东塔斜冠 / 中信双天线 / 玻璃楼群
+          const specs = [
+            { dx: -80, w: 22, h: 150, kind: "west" },
+            { dx: -40, w: 26, h: 196, kind: "east" },
+            { dx: 8, w: 24, h: 165, kind: "plain" },
+            { dx: 56, w: 26, h: 210, kind: "citic" }
+          ];
+          specs.forEach(s => {
+            const bx = cx + s.dx;
+            lmBox(grp, s.kind === "citic" ? M.glass2 : M.glass, bx, 0, cz, s.w, s.h, c.h * 0.8);
+            lmBox(grp, M.white, bx - s.w * 0.3, 0, cz, s.w * 0.18, s.h * 0.98, c.h * 0.82);
+            if (s.kind === "east") lmBox(grp, M.white, bx, s.h - 6, cz, s.w * 0.7, 6, c.h * 0.7);
+            if (s.kind === "west") {
+              const crown = new T.Mesh(R.g.oct, M.white);
+              crown.scale.set(s.w * 1.1, 2.4, c.h * 0.9);
+              crown.position.set(bx, s.h - 1.2, cz);
+              grp.add(crown);
+            }
+            if (s.kind === "citic") {
+              lmCyl(grp, M.silver, bx - s.w * 0.3, s.h, cz, 0.5, 14);
+              lmCyl(grp, M.silver, bx + s.w * 0.3, s.h, cz, 0.5, 14);
+            }
+          });
+          break;
+        }
+        case "cbd-tower-a": case "cbd-tower-b": case "cbd-tower-c": case "cbd-tower-d": {
+          // 珠江新城超高层：东西塔 + 两栋玻璃楼，按 tag 区分冠部
+          const h = heightFor(c, 0);
+          const isWest = tag === "cbd-tower-a";
+          const isEast = tag === "cbd-tower-b";
+          lmBox(grp, isEast || isWest ? M.glass : M.glass2, cx, 0, cz, c.w * 0.96, h, c.h * 0.96);
+          lmBox(grp, M.white, cx - c.w * 0.3, 0, cz, c.w * 0.16, h * 0.98, c.h * 0.98);
+          if (isEast) lmBox(grp, M.white, cx, h - 6, cz, c.w * 0.7, 6, c.h * 0.7);
+          if (isWest) {
+            const crown = new T.Mesh(R.g.oct, M.white);
+            crown.scale.set(c.w * 0.9, 2.4, c.h * 0.9);
+            crown.position.set(cx, h - 1.2, cz);
+            grp.add(crown);
+          }
+          if (tag === "cbd-tower-c") lmCyl(grp, M.silver, cx, h, cz, 0.5, 14);
+          break;
+        }
+        default: break;
+      }
+    });
+    scene.add(grp);
   }
 
   // ---------------------------------------------------------
