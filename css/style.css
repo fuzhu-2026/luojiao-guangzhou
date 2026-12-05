@@ -964,6 +964,35 @@ kbd {
 .status-chip.good { color: var(--green-deep); border-color: rgba(79, 113, 92, .3); }
 .status-chip svg { width: 11px; height: 11px; }
 .status-chip small { opacity: .65; font-size: 8px; }
+/* HUD 当前位置小条：复用 .status-chip 外形，金色定位点 + 名字/城区 */
+.loc-chip {
+  pointer-events: auto;
+  max-width: 100%;
+  padding-right: 11px;
+  color: var(--ink);
+  border-color: rgba(185, 145, 72, .46);
+  background: rgba(249, 243, 230, .95);
+  animation: chipIn .3s var(--ease);
+}
+.loc-chip svg { color: var(--gold); }
+.loc-chip b {
+  min-width: 0;
+  max-width: 168px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  letter-spacing: .03em;
+}
+.loc-chip span {
+  flex: none;
+  color: var(--ink-faint);
+  font-size: 8px;
+  max-width: 120px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 
 .hud-bottom-center {
   position: absolute;
@@ -1860,6 +1889,62 @@ kbd {
 }
 .jm-btn:hover { background: #fffaf0; }
 .jm-btn.jm-reset { font-size: 10px; letter-spacing: .06em; }
+.jm-btn.jm-locate {
+  font-size: 10px;
+  letter-spacing: .06em;
+  color: #6f5520;
+  border-color: rgba(185, 145, 72, .58);
+  background: rgba(249, 239, 216, .95);
+}
+.jm-btn.jm-locate:hover { background: #fff6df; border-color: rgba(185, 145, 72, .8); }
+.jm-btn.jm-locate:active { transform: translateY(1px); }
+/* 手账全图底部当前位置信息条（最近地标/街道 · 城区 · 手账坐标） */
+.journal-loc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 11px 6px 10px;
+  min-height: 30px;
+  font-size: 10px;
+  color: var(--ink);
+}
+.journal-loc-kicker {
+  flex: none;
+  color: var(--red-deep);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  padding-right: 7px;
+  border-right: 1px solid var(--line);
+}
+.journal-loc-icon { width: 12px; height: 12px; color: var(--gold); flex: none; }
+.journal-loc b {
+  min-width: 0;
+  max-width: 46%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.journal-loc #journalLocDistrict {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 9px;
+  letter-spacing: .05em;
+}
+.journal-loc-coord {
+  margin-left: auto;
+  padding-left: 10px;
+  flex: none;
+  color: var(--ink-faint);
+  font-size: 9px;
+  letter-spacing: .05em;
+  font-variant-numeric: tabular-nums;
+}
 .jm-zoom-label {
   font-size: 9px; color: #455441; background: rgba(249, 243, 231, .85);
   border-radius: 4px; padding: 3px 6px; min-width: 34px; text-align: center;
@@ -2618,6 +2703,14 @@ kbd {
   .vital-bar { height: 4px; }
   .vital-note { display: none; }
   .status-chip { font-size: 8px; padding: 4px 7px; }
+  /* HUD 当前位置小条：手机上收窄，避免压到右侧小地图/工具条 */
+  .loc-chip { max-width: calc(100vw - 158px); padding: 4px 8px; }
+  .loc-chip b { max-width: 96px; }
+  .loc-chip span { max-width: 82px; }
+  /* 手账信息条：手机端隐藏坐标，名称过长省略 */
+  .journal-loc { padding: 5px 9px; gap: 5px; }
+  .journal-loc b { font-size: 12px; }
+  .journal-loc-coord { display: none; }
   .hud-bottom-center { bottom: 13px; max-width: 168px; left: auto; right: 12px; transform: none; align-items: flex-end; }
   .control-hint { display: none; }
   .interaction-hint { font-size: 11px; padding: 6px 10px 6px 7px; max-width: 168px; white-space: nowrap; overflow: hidden; }
@@ -2828,6 +2921,9 @@ kbd {
   .status-card { padding: 6px 8px 5px; }
   .vital-note { display: none; }
   .status-chips { display: none; }
+  .loc-chip { font-size: 7px; padding: 3px 7px; max-width: calc(100vw - 140px); }
+  .loc-chip b { max-width: 74px; }
+  .loc-chip span { display: none; }
   .hud-bottom-center { bottom: 8px; right: 10px; max-width: 150px; }
   .touch-controls { bottom: calc(58px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
   .joystick { width: 78px; height: 78px; }

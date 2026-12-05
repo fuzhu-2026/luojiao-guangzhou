@@ -156,6 +156,17 @@
   let jmCanvasRef = null;
   const JM_ZOOM_MIN = 0.6;
   const JM_ZOOM_MAX = 4;
+  const JM_LOCATE_ZOOM = 1.8; // 定位时至少放大到这个倍率，玩家周围的路网看得清
+
+  // 实时位置（最近地标/街道 + 城区）：节流计算，HUD 小条与手账信息条共用同一份缓存。
+  // 位置没变时直接复用，位置变了才按 LOC_INFO_STALE_MS 节流重算，避免每帧遍历路网。
+  const LOC_INFO_STALE_MS = 450;
+  let locInfo = { x: NaN, y: NaN, name: "", kind: "", district: "", districtLabel: "" };
+  let locComputedAt = -1e9;
+  let hudLocSig = "";
+  let journalLocSig = "";
+  let jmPlayerSprite = null;
+  let jmPlayerSpriteDpr = 0;
 
   // 3D 室内状态
   let interiorMode = false;
@@ -399,7 +410,8 @@
       "endingText", "endingStats", "endingSeal", "btnQuestOpen", "btnMapOpen", "btnStart", "btnContinue",
       "saveMeta", "btnTitleGuide", "touchControls", "joystick", "joystickKnob", "btnTouchInteract",
       "btnEndingRestart", "btnEndingTitle", "cinematicBars",
-      "view3dCanvas", "fpsCrosshair", "fpsHint", "interiorExit", "btnTouchJump", "btnTouchCrouch"
+      "view3dCanvas", "fpsCrosshair", "fpsHint", "interiorExit", "btnTouchJump", "btnTouchCrouch",
+      "hudLocChip", "hudLocName", "hudLocDistrict"
     ].forEach(id => { dom[id] = $(id); });
     dom.ctx = dom.worldCanvas.getContext("2d");
     dom.rainLayer = $("rainCanvasLayer");
@@ -1906,6 +1918,7 @@
 
     dom.discoveryCount.textContent = `见闻 ${discoveredCount()} / ${TOTAL_DISCOVERIES}`;
     dom.districtLabel.textContent = M.getDistrict(state.player.x, state.player.y);
+    refreshHudLocation();
     renderQuest();
     renderDeliveryHud();
     renderWalkHud();
@@ -5503,21 +5516,33 @@
     else if (tab === "discovery") body.innerHTML = discoveryJournalHtml();
     else {
       jmZoom = 1; jmPanX = 0; jmPanY = 0;
+      journalLocSig = ""; // 信息条 DOM 是新建的，清掉签名确保首次必定写入
       body.innerHTML = `<div class="journal-map-wrap">
           <canvas id="journalMapCanvas"></canvas>
           <div class="jm-controls">
+            <button class="jm-btn jm-locate" id="jmLocate" title="定位到当前位置">定位</button>
             <button class="jm-btn" id="jmZoomIn" title="放大">＋</button>
             <button class="jm-btn" id="jmZoomOut" title="缩小">－</button>
             <button class="jm-btn jm-reset" id="jmReset" title="复位">复位</button>
             <span class="jm-zoom-label">100%</span>
           </div>
         </div>
-        <div class="journal-map-hint"><span>点击设目的地 · 滚轮/双指缩放 · 拖拽平移 · 双击复位</span><span class="legend-inline"><span><i class="legend-dot"></i>你</span><span><i class="legend-dot gold"></i>活路</span><span><i class="legend-dot green"></i>生活</span><span><i class="legend-line metro"></i>地铁</span><span><i class="legend-line bus"></i>公交</span></span></div>`;
+        <div class="journal-loc paper-panel" id="journalLoc" role="status" aria-live="polite">
+          <span class="journal-loc-kicker">当前位置</span>
+          <svg class="journal-loc-icon"><use href="#i-pin"/></svg>
+          <b id="journalLocName">—</b>
+          <span id="journalLocDistrict"></span>
+          <span class="journal-loc-coord" id="journalLocCoord"></span>
+        </div>
+        <div class="journal-map-hint"><span>点击设目的地 · 滚轮/双指缩放 · 拖拽平移 · 双击复位 · 定位回到你</span><span class="legend-inline"><span><i class="legend-dot"></i>你</span><span><i class="legend-dot gold"></i>活路</span><span><i class="legend-dot green"></i>生活</span><span><i class="legend-line metro"></i>地铁</span><span><i class="legend-line bus"></i>公交</span></span></div>`;
       const canvas = body.querySelector("#journalMapCanvas");
       if (canvas) {
         requestAnimationFrame(() => {
-          renderJournalMap(canvas);
+          if (!document.body.contains(canvas)) return;
+          jmCanvasRef = canvas;
           bindJournalMapControls(canvas, body);
+          // 进入全图默认定位到玩家当前位置一次
+          jmLocatePlayer(true);
         });
       }
     }
@@ -5572,6 +5597,237 @@
     jmRequestRender();
   }
 
+  // ---------------------------------------------------------
+  // 实时位置：最近地标 / 街道 + 城区
+  // （手账信息条与 HUD 小条共用；节流计算、复用返回对象，绘制路径不产生每帧分配）
+  // ---------------------------------------------------------
+  function pointSegmentDist2(px, py, ax, ay, bx, by) {
+    const vx = bx - ax, vy = by - ay;
+    const wx = px - ax, wy = py - ay;
+    const len2 = vx * vx + vy * vy;
+    let t = len2 > 0 ? (wx * vx + wy * vy) / len2 : 0;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    const dx = px - (ax + vx * t), dy = py - (ay + vy * t);
+    return dx * dx + dy * dy;
+  }
+
+  // 结果写入模块级 locInfo 并返回同一对象（调用方只读，不要长期持有）
+  function computeLocationInfo(x, y) {
+    let bestD2 = Infinity;
+    let bestName = "广州街头";
+    let bestKind = "landmark";
+    for (let i = 0; i < D.LANDMARKS.length; i++) {
+      const lm = D.LANDMARKS[i];
+      if (!lm.name) continue;
+      const dx = x - lm.x, dy = y - lm.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) { bestD2 = d2; bestName = lm.name; bestKind = "landmark"; }
+    }
+    for (let i = 0; i < D.ROADS.length; i++) {
+      const road = D.ROADS[i];
+      const pts = road.pts;
+      if (!pts || pts.length < 2) continue;
+      for (let j = 1; j < pts.length; j++) {
+        const d2 = pointSegmentDist2(x, y, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1]);
+        if (d2 < bestD2) { bestD2 = d2; bestName = road.name; bestKind = "road"; }
+      }
+    }
+    let districtName = "广州";
+    if (M.isRiverChannel && M.isRiverChannel(x, y)) {
+      districtName = "珠江";
+    } else {
+      let bestDD = Infinity;
+      for (let i = 0; i < D.DISTRICTS.length; i++) {
+        const d = D.DISTRICTS[i];
+        const dx = x - d.x, dy = y - d.y;
+        const dd = dx * dx + dy * dy;
+        if (dd < bestDD) { bestDD = dd; districtName = d.name; }
+      }
+    }
+    locInfo.x = x;
+    locInfo.y = y;
+    locInfo.name = bestName;
+    locInfo.kind = bestKind;
+    locInfo.district = districtName;
+    locInfo.districtLabel = bestKind === "road" ? "街道" : "地标";
+    return locInfo;
+  }
+
+  // force=true：位置变化时跳过节流（进入手账时立即取最新位置）
+  function getLocationInfo(force) {
+    if (!state) return locInfo;
+    const px = state.player.x, py = state.player.y;
+    if (locInfo.x === px && locInfo.y === py) return locInfo;
+    const now = performance.now();
+    if (!force && now - locComputedAt < LOC_INFO_STALE_MS) return locInfo;
+    locComputedAt = now;
+    return computeLocationInfo(px, py);
+  }
+
+  // HUD 小条：只在“名字 / 城区”变化时写 DOM
+  function refreshHudLocation() {
+    if (!state || !dom.hudLocName) return;
+    const info = getLocationInfo(false);
+    const sig = info.name + "|" + info.district;
+    if (sig === hudLocSig) return;
+    hudLocSig = sig;
+    dom.hudLocName.textContent = info.name;
+    if (dom.hudLocDistrict) dom.hudLocDistrict.textContent = info.district ? "· " + info.district : "";
+    if (dom.hudLocChip) {
+      dom.hudLocChip.title = `当前位置：${info.name} · ${info.district} · 坐标 ${Math.round(info.x)}, ${Math.round(info.y)}`;
+    }
+  }
+
+  // 手账全图信息条：最近地标/街道 · 城区 · 手账坐标
+  function refreshJournalLocation() {
+    if (!state) return;
+    const root = document.getElementById("journalLoc");
+    if (!root) return;
+    const info = getLocationInfo(true);
+    const cx = Math.round(info.x), cy = Math.round(info.y);
+    const sig = info.name + "|" + info.district + "|" + cx + "|" + cy;
+    if (sig === journalLocSig) return;
+    journalLocSig = sig;
+    const nameEl = document.getElementById("journalLocName");
+    const districtEl = document.getElementById("journalLocDistrict");
+    const coordEl = document.getElementById("journalLocCoord");
+    if (nameEl) nameEl.textContent = info.name;
+    if (districtEl) districtEl.textContent = info.district ? "· " + info.district : "";
+    if (coordEl) coordEl.textContent = `坐标 ${cx}, ${cy}`;
+  }
+
+  // ---------------------------------------------------------
+  // 手账全图玩家实时标记
+  // 金色三角（朝向 state.player.facing）+ 扇形视野 + 两层同心圆呼吸光环。
+  // 标记缓存为离屏 sprite：只在 dpr 变化时重建一次，缩放/平移重绘时零渐变分配。
+  // ---------------------------------------------------------
+  const JM_PLAYER_GOLD = "#cf9f3a";
+  function getJournalPlayerSprite(dpr) {
+    if (jmPlayerSprite && jmPlayerSpriteDpr === dpr) return jmPlayerSprite;
+    const S = 96; // sprite 逻辑尺寸（CSS px），中心即玩家位置
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(S * dpr);
+    cv.height = Math.round(S * dpr);
+    const c = cv.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cx = S / 2, cy = S / 2; // 扇形 / 三角朝向：本地 -y 方向（使用时整体旋转）
+    // 呼吸光环第一层：外圈大范围淡金渐变
+    const haloOuter = c.createRadialGradient(cx, cy, 3, cx, cy, 20);
+    haloOuter.addColorStop(0, "rgba(207,159,58,.36)");
+    haloOuter.addColorStop(0.55, "rgba(207,159,58,.14)");
+    haloOuter.addColorStop(1, "rgba(207,159,58,0)");
+    c.fillStyle = haloOuter;
+    c.beginPath(); c.arc(cx, cy, 20, 0, Math.PI * 2); c.fill();
+    // 呼吸光环第二层：内圈更亮的小圆渐变 + 一道静态描边
+    const haloInner = c.createRadialGradient(cx, cy, 1.5, cx, cy, 11);
+    haloInner.addColorStop(0, "rgba(234,196,98,.46)");
+    haloInner.addColorStop(0.7, "rgba(234,196,98,.16)");
+    haloInner.addColorStop(1, "rgba(234,196,98,0)");
+    c.fillStyle = haloInner;
+    c.beginPath(); c.arc(cx, cy, 11, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = "rgba(170,129,42,.5)";
+    c.lineWidth = 1;
+    c.beginPath(); c.arc(cx, cy, 12.5, 0, Math.PI * 2); c.stroke();
+    // 扇形视野（朝向正前方，半角约 34°）
+    const fanR = 36, fanHalf = 0.6;
+    const fan = c.createRadialGradient(cx, cy, 2, cx, cy, fanR);
+    fan.addColorStop(0, "rgba(224,183,86,.46)");
+    fan.addColorStop(0.55, "rgba(224,183,86,.19)");
+    fan.addColorStop(1, "rgba(224,183,86,0)");
+    c.fillStyle = fan;
+    c.beginPath();
+    c.moveTo(cx, cy);
+    c.arc(cx, cy, fanR, -Math.PI / 2 - fanHalf, -Math.PI / 2 + fanHalf);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = "rgba(170,129,42,.3)";
+    c.lineWidth = 0.8;
+    c.beginPath();
+    c.moveTo(cx, cy);
+    c.arc(cx, cy, fanR - 1, -Math.PI / 2 - fanHalf, -Math.PI / 2 + fanHalf);
+    c.closePath();
+    c.stroke();
+    // 三角下的纸色底片，压住手绘底图保证可读
+    c.save();
+    c.shadowColor = "rgba(58,44,14,.32)";
+    c.shadowBlur = 3;
+    c.shadowOffsetY = 1;
+    c.fillStyle = "rgba(250,244,228,.94)";
+    c.beginPath(); c.arc(cx, cy, 7.4, 0, Math.PI * 2); c.fill();
+    c.restore();
+    c.strokeStyle = "rgba(126,92,26,.65)";
+    c.lineWidth = 1;
+    c.beginPath(); c.arc(cx, cy, 7.4, 0, Math.PI * 2); c.stroke();
+    // 金色三角：纸白外描边 + 深金内描边，压在手绘底图上仍然清楚
+    c.beginPath();
+    c.moveTo(cx, cy - 9);
+    c.lineTo(cx + 6, cy + 6.4);
+    c.lineTo(cx, cy + 3.8);
+    c.lineTo(cx - 6, cy + 6.4);
+    c.closePath();
+    const tri = c.createLinearGradient(cx, cy - 9, cx, cy + 6.4);
+    tri.addColorStop(0, "#e6bd5f");
+    tri.addColorStop(0.55, JM_PLAYER_GOLD);
+    tri.addColorStop(1, "#bd8c2c");
+    c.fillStyle = tri;
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = "rgba(252,246,232,.92)";
+    c.stroke();
+    c.lineWidth = 0.9;
+    c.strokeStyle = "rgba(120,86,20,.85)";
+    c.stroke();
+    c.fillStyle = "rgba(255,247,220,.92)";
+    c.beginPath(); c.arc(cx, cy + 0.5, 1.3, 0, Math.PI * 2); c.fill();
+    jmPlayerSprite = cv;
+    jmPlayerSpriteDpr = dpr;
+    return cv;
+  }
+
+  // 只在地图打开、renderJournalMap 重绘时调用；位置由世界坐标经 toLocal 换算
+  function drawJournalPlayerMarker(g, toLocal) {
+    if (!state || !state.player) return;
+    const p = state.player;
+    const pos = toLocal(p.x, p.y);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const sprite = getJournalPlayerSprite(dpr);
+    const S = 96;
+    g.save();
+    g.translate(pos.x, pos.y);
+    // facing：0 = 朝东(+x)，PI/2 = 朝南(+y)；sprite 默认朝上（-y）
+    g.rotate((p.facing || 0) + Math.PI / 2);
+    g.drawImage(sprite, -S / 2, -S / 2, S, S);
+    g.restore();
+    // 名字
+    g.save();
+    g.font = '600 8px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.textAlign = "left";
+    g.textBaseline = "middle";
+    g.strokeStyle = "rgba(249,243,231,.95)";
+    g.lineWidth = 3;
+    g.strokeText("阿远", pos.x + 8, pos.y + 11);
+    g.fillStyle = "rgba(58,74,52,.92)";
+    g.fillText("阿远", pos.x + 8, pos.y + 11);
+    g.restore();
+  }
+
+  // 把全图视图居中到玩家当前位置（进入全图时自动调用一次，定位按钮可重复调用）
+  function jmLocatePlayer(initial) {
+    if (!state) return;
+    const canvas = jmCanvasRef;
+    if (!canvas || !document.body.contains(canvas)) return;
+    const rect = canvas.getBoundingClientRect();
+    const cw = Math.max(240, rect.width);
+    const ch = Math.max(200, rect.height);
+    jmFitScale = Math.min(cw / D.WORLD.w, ch / D.WORLD.h);
+    if (initial || jmZoom < JM_LOCATE_ZOOM) jmZoom = JM_LOCATE_ZOOM;
+    const scale = jmFitScale * jmZoom;
+    jmPanX = cw / 2 - state.player.x * scale - (cw - D.WORLD.w * scale) / 2;
+    jmPanY = ch / 2 - state.player.y * scale - (ch - D.WORLD.h * scale) / 2;
+    jmClampPan();
+    jmRequestRender();
+  }
+
   function bindJournalMapControls(canvas, body) {
     const wrap = canvas.parentElement;
     wrap.style.touchAction = "none";
@@ -5581,6 +5837,7 @@
     const zoomIn = body.querySelector("#jmZoomIn");
     const zoomOut = body.querySelector("#jmZoomOut");
     const reset = body.querySelector("#jmReset");
+    const locate = body.querySelector("#jmLocate");
     const center = () => {
       const r = canvas.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -5588,6 +5845,7 @@
     if (zoomIn) zoomIn.addEventListener("click", () => { const c = center(); jmZoomAt(c.x, c.y, 1.3); });
     if (zoomOut) zoomOut.addEventListener("click", () => { const c = center(); jmZoomAt(c.x, c.y, 1 / 1.3); });
     if (reset) reset.addEventListener("click", jmResetView);
+    if (locate) locate.addEventListener("click", () => jmLocatePlayer(false));
 
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -5843,21 +6101,11 @@
       });
     }
 
-    // player
-    const pp = toLocal(state.player.x, state.player.y);
-    g.save();
-    g.translate(pp.x, pp.y);
-    g.rotate((state.player.facing || 0) + Math.PI / 2);
-    g.fillStyle = "#213a2d";
-    g.strokeStyle = "rgba(249,242,226,.95)";
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(0, -6); g.lineTo(4, 5); g.lineTo(0, 3); g.lineTo(-4, 5);
-    g.closePath(); g.fill(); g.stroke();
-    g.restore();
-    g.font = '500 8px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.fillStyle = "rgba(34,57,43,.8)";
-    g.fillText("阿远", pp.x + 6, pp.y + 12);
+    // 玩家实时位置（金色三角 + 朝向扇形 + 呼吸光环；世界坐标经 toLocal 换算，随缩放/平移正确）
+    drawJournalPlayerMarker(g, toLocal);
+
+    // 当前位置信息条：最近地标/街道 · 城区 · 手账坐标
+    refreshJournalLocation();
   }
 
   // =========================================================
