@@ -1,0 +1,427 @@
+{
+  "enterableCount": 20,
+  "buriedInside": 3,
+  "farFromBorder": 0,
+  "rows": [
+    {
+      "id": "convenience_station",
+      "kind": "shop",
+      "poi": [
+        1094,
+        706
+      ],
+      "rect": [
+        1115.4,
+        680.6,
+        5.8,
+        8
+      ],
+      "oldDoor": [
+        1117.9,
+        688.8
+      ],
+      "inside": false,
+      "minBorder": 0.16,
+      "bestRoadD": 0
+    },
+    {
+      "id": "home",
+      "kind": "home",
+      "poi": [
+        2194,
+        958
+      ],
+      "rect": [
+        2198.5,
+        953.5,
+        7.5,
+        7
+      ],
+      "oldDoor": [
+        2202,
+        953.3
+      ],
+      "inside": false,
+      "minBorder": 0.19,
+      "bestRoadD": 25.7
+    },
+    {
+      "id": "delivery_station",
+      "kind": "job",
+      "poi": [
+        2258,
+        978
+      ],
+      "rect": [
+        2263.1,
+        973.7,
+        10.6,
+        9.7
+      ],
+      "oldDoor": [
+        2266.1,
+        974
+      ],
+      "inside": true,
+      "minBorder": 0.28,
+      "bestRoadD": 53.1
+    },
+    {
+      "id": "teahouse",
+      "kind": "job",
+      "poi": [
+        782,
+        1234
+      ],
+      "rect": [
+        758.3,
+        1227.2,
+        29.9,
+        3
+      ],
+      "oldDoor": [
+        773.2,
+        1230.4
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 32.7
+    },
+    {
+      "id": "sorting_depot",
+      "kind": "job",
+      "poi": [
+        2374,
+        1010
+      ],
+      "rect": [
+        2364.8,
+        981.9,
+        11.9,
+        11.2
+      ],
+      "oldDoor": [
+        2365.5,
+        984.6
+      ],
+      "inside": true,
+      "minBorder": 0.62,
+      "bestRoadD": 160
+    },
+    {
+      "id": "expo_booth",
+      "kind": "job",
+      "poi": [
+        2722,
+        1494
+      ],
+      "rect": [
+        2718.6,
+        1499,
+        44.9,
+        17.9
+      ],
+      "oldDoor": [
+        2740,
+        1498.9
+      ],
+      "inside": false,
+      "minBorder": 0.19,
+      "bestRoadD": 79.3
+    },
+    {
+      "id": "charity",
+      "kind": "charity",
+      "poi": [
+        1082,
+        1406
+      ],
+      "rect": [
+        1079.1,
+        1411.8,
+        6.3,
+        6
+      ],
+      "oldDoor": [
+        1083.1,
+        1411.7
+      ],
+      "inside": false,
+      "minBorder": 0.1,
+      "bestRoadD": 32
+    },
+    {
+      "id": "pharmacy_xiaguan",
+      "kind": "shop",
+      "poi": [
+        794,
+        1254
+      ],
+      "rect": [
+        758.3,
+        1227.2,
+        29.9,
+        3
+      ],
+      "oldDoor": [
+        773.2,
+        1230.4
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 12.7
+    },
+    {
+      "id": "wonton_shop",
+      "kind": "shop",
+      "poi": [
+        810,
+        1246
+      ],
+      "rect": [
+        758.3,
+        1227.2,
+        29.9,
+        3
+      ],
+      "oldDoor": [
+        788.3,
+        1228.7
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 9.7
+    },
+    {
+      "id": "dessert_shop",
+      "kind": "shop",
+      "poi": [
+        754,
+        1254
+      ],
+      "rect": [
+        760,
+        1241.3,
+        3.5,
+        7.6
+      ],
+      "oldDoor": [
+        761.7,
+        1249.1
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 12.7
+    },
+    {
+      "id": "changfen_shop",
+      "kind": "shop",
+      "poi": [
+        2202,
+        1014
+      ],
+      "rect": [
+        2197.8,
+        996.9,
+        8.5,
+        11
+      ],
+      "oldDoor": [
+        2199.3,
+        1006.9
+      ],
+      "inside": true,
+      "minBorder": 0.96,
+      "bestRoadD": 66.2
+    },
+    {
+      "id": "convenience_shipai",
+      "kind": "shop",
+      "poi": [
+        2258,
+        1010
+      ],
+      "rect": [
+        2262.7,
+        1006.9,
+        11,
+        7.8
+      ],
+      "oldDoor": [
+        2266.6,
+        1006.9
+      ],
+      "inside": false,
+      "minBorder": 0.05,
+      "bestRoadD": 83.1
+    },
+    {
+      "id": "convenience_bj",
+      "kind": "shop",
+      "poi": [
+        1194,
+        1194
+      ],
+      "rect": [
+        1199.5,
+        1185.5,
+        4.7,
+        10.2
+      ],
+      "oldDoor": [
+        1199.3,
+        1190.5
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 26
+    },
+    {
+      "id": "hospital",
+      "kind": "shop",
+      "poi": [
+        1478,
+        1066
+      ],
+      "rect": [
+        1460.2,
+        1027.7,
+        3.1,
+        7.4
+      ],
+      "oldDoor": [
+        1463.5,
+        1031.6
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 2.9
+    },
+    {
+      "id": "clinic",
+      "kind": "shop",
+      "poi": [
+        906,
+        1122
+      ],
+      "rect": [
+        927.5,
+        1092.4,
+        6.8,
+        8.9
+      ],
+      "oldDoor": [
+        931.1,
+        1092.2
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 6.2
+    },
+    {
+      "id": "final_stall",
+      "kind": "final",
+      "poi": [
+        1222,
+        1194
+      ],
+      "rect": [
+        1231.4,
+        1188.7,
+        5.9,
+        7.1
+      ],
+      "oldDoor": [
+        1234.7,
+        1196
+      ],
+      "inside": false,
+      "minBorder": 0.19,
+      "bestRoadD": 34.4
+    },
+    {
+      "id": "herbal_shop",
+      "kind": "shop",
+      "poi": [
+        1162,
+        1202
+      ],
+      "rect": [
+        1157.7,
+        1182.5,
+        2,
+        9
+      ],
+      "oldDoor": [
+        1159.9,
+        1187.2
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 5.8
+    },
+    {
+      "id": "newsstand",
+      "kind": "shop",
+      "poi": [
+        1210,
+        1174
+      ],
+      "rect": [
+        1199.5,
+        1185.5,
+        4.7,
+        10.2
+      ],
+      "oldDoor": [
+        1199.3,
+        1190.5
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 41.3
+    },
+    {
+      "id": "bakery",
+      "kind": "shop",
+      "poi": [
+        790,
+        1222
+      ],
+      "rect": [
+        794.2,
+        1201.4,
+        9,
+        10.5
+      ],
+      "oldDoor": [
+        803.4,
+        1206.7
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 30.2
+    },
+    {
+      "id": "fruit_stand",
+      "kind": "shop",
+      "poi": [
+        1194,
+        1542
+      ],
+      "rect": [
+        1190,
+        1558.1,
+        11.8,
+        6.8
+      ],
+      "oldDoor": [
+        1201.9,
+        1561.5
+      ],
+      "inside": false,
+      "minBorder": 0.2,
+      "bestRoadD": 64.6
+    }
+  ]
+}

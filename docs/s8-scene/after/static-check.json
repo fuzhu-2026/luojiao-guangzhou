@@ -1,0 +1,151 @@
+{
+  "root": "D:\\test\\lj_s8",
+  "finishedAt": "2026-12-05T16:38:20.769Z",
+  "checks": [
+    {
+      "id": "E1-js/view3d.js",
+      "desc": "js/view3d.js 为合法 UTF-8 且无 U+FFFD 替换符",
+      "status": "PASS",
+      "detail": "{\"bytes\":226245,\"nonAscii\":8576}"
+    },
+    {
+      "id": "E1-js/npcs3d.js",
+      "desc": "js/npcs3d.js 为合法 UTF-8 且无 U+FFFD 替换符",
+      "status": "PASS",
+      "detail": "{\"bytes\":12603,\"nonAscii\":389}"
+    },
+    {
+      "id": "E1-js/crowd3d.js",
+      "desc": "js/crowd3d.js 为合法 UTF-8 且无 U+FFFD 替换符",
+      "status": "PASS",
+      "detail": "{\"bytes\":21527,\"nonAscii\":556}"
+    },
+    {
+      "id": "E1-js/props3d.js",
+      "desc": "js/props3d.js 为合法 UTF-8 且无 U+FFFD 替换符",
+      "status": "PASS",
+      "detail": "{\"bytes\":10079,\"nonAscii\":433}"
+    },
+    {
+      "id": "E1-zh",
+      "desc": "中文 Canvas 纹理文案仍在（站名/商铺/广州站招牌），可在截图中看到中文",
+      "status": "PASS",
+      "detail": "view3d 含 广州站/站名贴图，props3d 含商铺招牌 Canvas 纹理"
+    },
+    {
+      "id": "M19",
+      "desc": "props3d 车轮 Cylinder 几何轴 y→z（rotateX π/2），车身落在轮顶",
+      "status": "PASS",
+      "detail": "wheel() 轴水平 + 车身底 0.52"
+    },
+    {
+      "id": "M7-props",
+      "desc": "props3d 已删除假门脸（店门/防盗门），真门由 view3d.buildDoors 统一放外墙",
+      "status": "PASS",
+      "detail": "shop/home 构建器不再造门板/墙面"
+    },
+    {
+      "id": "M6-props",
+      "desc": "props3d faceRoad 用 atan2(dx,dz)（旧 atan2(dx,-dz) 已移除）",
+      "status": "PASS",
+      "detail": "局部 +z 对准道路"
+    },
+    {
+      "id": "M6-view",
+      "desc": "view3d nearestRoadAngle 用 atan2(dx,dz)（旧镜像已移除）",
+      "status": "PASS",
+      "detail": "门/站体朝向"
+    },
+    {
+      "id": "M6-crowd",
+      "desc": "crowd3d 车辆车道朝向 atan2(dx,dz)（旧 atan2(dx,-dy) 已移除）",
+      "status": "PASS",
+      "detail": "南北向车辆不再倒着开"
+    },
+    {
+      "id": "M7-view",
+      "desc": "view3d 门用射线-AABB 求交 rayRectExit + 位置/转角同法线",
+      "status": "PASS",
+      "detail": "门板点=外墙出射点，rotation.y=外法线"
+    },
+    {
+      "id": "M2",
+      "desc": "LM_TARGET_SIZE 只做 collider×≤1.5 外扩（LM_EXPAND_MAX=1.5）",
+      "status": "PASS",
+      "detail": "地标体量=collider 实际尺寸"
+    },
+    {
+      "id": "M3",
+      "desc": "view3d 暴露 landmarkLayout()/hiddenBuildings 供 world.js 清碰撞掩膜",
+      "status": "PASS",
+      "detail": "纯数据布局，build 前可调用"
+    },
+    {
+      "id": "M8",
+      "desc": "view3d 暴露 gateColliders() + 牌坊柱按 collider 画（resolveGatePair/buildGateArch）",
+      "status": "PASS",
+      "detail": "视觉=碰撞；退化时回退 gateColliders 布局"
+    },
+    {
+      "id": "M5",
+      "desc": "水面 ShaderMaterial 接雾（uFogColor/uFogNear/uFogFar）+ 菲涅尔权重收敛",
+      "status": "PASS",
+      "detail": "远处水面随雾淡出"
+    },
+    {
+      "id": "M9",
+      "desc": "立面图集改「一层模块」per-instance instanceTile 平铺（floors=round(h/6)）",
+      "status": "PASS",
+      "detail": "层高/窗尺寸归一"
+    },
+    {
+      "id": "M10",
+      "desc": "树冠底抬到眼高+0.8 以上（trunkH = 4.3 + crownR*0.3）",
+      "status": "PASS",
+      "detail": "树冠底恒 4.3 单位"
+    },
+    {
+      "id": "M11",
+      "desc": "crowd3d 船沿 RIVER.center 采样 isWater 点 + y 高于水面",
+      "status": "PASS",
+      "detail": "船位在水里"
+    },
+    {
+      "id": "M14",
+      "desc": "大剧院双砾球心抬到 h/2（底贴地）",
+      "status": "PASS",
+      "detail": "不再埋地 6.6"
+    },
+    {
+      "id": "M15",
+      "desc": "广州塔 bodyH=241>230、环梁 y=2.8 在基座之上、天线 4 段可见",
+      "status": "PASS",
+      "detail": "塔高/环梁/天线"
+    },
+    {
+      "id": "M16",
+      "desc": "NPC 面朝最近道路 + findNearestWalkable 校正",
+      "status": "PASS",
+      "detail": "无随机朝向"
+    },
+    {
+      "id": "M17",
+      "desc": "玩家背包在背后（z=-0.3）+ 模型身高 3.3（PLAYER_RIG_SCALE）",
+      "status": "PASS",
+      "detail": "第三人称能看到背包"
+    },
+    {
+      "id": "M18",
+      "desc": "默认不投影时用假接触阴影（静态 1 个 InstancedMesh + 人流/车/船/船各 1 个）",
+      "status": "PASS",
+      "detail": "树/道具/NPC/行人/车/船脚下暗斑"
+    },
+    {
+      "id": "M20",
+      "desc": "天空球跟随相机（skyMesh.position.copy(camera.position)）",
+      "status": "PASS",
+      "detail": "地图角落不会跑出球外"
+    }
+  ],
+  "ok": true
+}
