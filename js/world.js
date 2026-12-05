@@ -3097,6 +3097,10 @@
     const total = nav.w * nav.h;
     const startIdx = sc.cy * nav.w + sc.cx;
     const goalIdx = tc.cy * nav.w + tc.cx;
+    // 连通预检：目标格与玩家不在同一连通分量时直接失败，
+    // 避免跨河无桥等情况烧满 26 万格探索预算（reachable 由 markReachable
+    // 以玩家位置为种子维护；未初始化时保持原 A* 行为）。
+    if (nav.reachable && !nav.reachable[goalIdx]) return null;
     if (startIdx === goalIdx) {
       const pt = isWalkable(targetX, targetY, PLAYER_RADIUS)
         ? { x: targetX, y: targetY }
