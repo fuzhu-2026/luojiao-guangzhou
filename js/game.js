@@ -367,6 +367,8 @@
     merged.hunger = clamp(Number(merged.hunger) || 0, 0, 100);
     merged.stamina = clamp(Number(merged.stamina) || 0, 0, 100);
     if (merged.activeDelivery && !Array.isArray(merged.activeDelivery.stops)) merged.activeDelivery = null;
+    // 病症 id 白名单校验：坏档的非法 id 会让 HUD 读 D.ILLNESSES[id] 抛 TypeError
+    if (merged.illness && !D.ILLNESSES[merged.illness && merged.illness.id]) merged.illness = null;
     return merged;
   }
 
