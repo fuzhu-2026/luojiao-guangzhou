@@ -1,0 +1,12 @@
+{
+  "started": {
+    "day": 1,
+    "money": 420,
+    "hp": 100,
+    "phase": "playing"
+  },
+  "moved": true,
+  "stepOk": true,
+  "webglCanvasPresent": true,
+  "consoleIssues": []
+}
