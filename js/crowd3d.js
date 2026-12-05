@@ -191,6 +191,13 @@
     // 行人
     for (let i = 0; i < MAX_PED; i++) {
       let p = peds[i];
+      // 非激活行人先隐藏再 continue：避免夜间仍每帧 respawn + 重染色
+      if (i >= activePed) {
+        tmpM.makeScale(0, 0, 0);
+        pedParts().forEach(m => m.setMatrixAt(i, tmpM));
+        pedUmb.setMatrixAt(i, tmpM);
+        continue;
+      }
       // 过远的行人 respawn 到玩家附近，保持街道人气
       if (Math.hypot(p.x - player.x, p.y - player.y) > 600) {
         p = spawnPed(i);
@@ -200,12 +207,6 @@
         pedBody.instanceColor.needsUpdate = true;
         pedArmL.instanceColor.needsUpdate = true;
         pedArmR.instanceColor.needsUpdate = true;
-      }
-      if (i >= activePed) {
-        tmpM.makeScale(0, 0, 0);
-        pedParts().forEach(m => m.setMatrixAt(i, tmpM));
-        pedUmb.setMatrixAt(i, tmpM);
-        continue;
       }
       p.timer -= dt;
       if (p.timer <= 0) {
