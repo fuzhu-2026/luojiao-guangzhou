@@ -260,6 +260,15 @@ function record(id, desc, pass, detail) {
       } catch (e) { return { error: e.message, stack: e.stack }; }
     });
     await page.waitForTimeout(1400);
+    // S7/L5：地铁+公交合并站现在先弹「地铁 / 公交」选择（不再直接进地铁厅）。
+    // 这里按原意选"进地铁站厅"，继续验证 3D 站厅链路。
+    const needMetroChoice = await page.evaluate(() => {
+      const btn = document.querySelector("#chooseMetro");
+      if (!btn) return false;
+      btn.click();
+      return true;
+    });
+    if (needMetroChoice) await page.waitForTimeout(1200);
     await shot("metro-hall-gongyuanqian");
     const metroInfo = await page.evaluate(() => (window.LuoJiao ? window.LuoJiao.interiorInfo() : null));
     record("B11", "公园前站可进入 3D 地铁站厅（interior mode）", !!(metroInfo && metroInfo.mode),

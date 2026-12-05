@@ -1,0 +1,298 @@
+{
+  "kind": "verify-s7-node",
+  "at": "2026-12-05T16:39:46.453Z",
+  "root": "D:\\test\\lj_s7",
+  "total": 48,
+  "passed": 48,
+  "failed": 0,
+  "checks": [
+    {
+      "id": "S7-SYNTAX-game.js",
+      "desc": "语法编译通过：game.js",
+      "pass": true,
+      "detail": "8305 行"
+    },
+    {
+      "id": "S7-SYNTAX-interior3d.js",
+      "desc": "语法编译通过：interior3d.js",
+      "pass": true,
+      "detail": "969 行"
+    },
+    {
+      "id": "S7-DATA",
+      "desc": "加载 geo/geo-water/geo-transit/data 成功",
+      "pass": true,
+      "detail": "POI 136 · 站 99"
+    },
+    {
+      "id": "S7-L5-DATA",
+      "desc": "公交站全部纳入（合并站 + 纯公交站）",
+      "pass": true,
+      "detail": "公交站 15：合并 11（陈家祠、公园前、体育中心、广州东站、广州火车站、越秀公园、海珠广场、广州塔、北京路、中大、琶洲），纯公交 4"
+    },
+    {
+      "id": "S7-L5-POI",
+      "desc": "合并站/纯公交站都有可进入的 POI",
+      "pass": true,
+      "detail": "合并站 POI 11、纯公交 POI 4"
+    },
+    {
+      "id": "S7-W1-DATA",
+      "desc": "1180 世界单位按真实投影 ≈ 7.89 km",
+      "pass": true,
+      "detail": "UNITS_PER_REAL_METER=0.14955 → 7.89 km"
+    },
+    {
+      "id": "S7-L1-STEP",
+      "desc": "L1 被动时间拆成 ≤10 分钟子步",
+      "pass": true,
+      "detail": "/PASSIVE_STEP_MINUTES\\s*=\\s*10/"
+    },
+    {
+      "id": "S7-L1-FN",
+      "desc": "L1 子步结算函数存在",
+      "pass": true,
+      "detail": "/applyPassiveStep/"
+    },
+    {
+      "id": "S7-L1-SEG",
+      "desc": "L1 饥饿伤害按归零时刻分段（不再乘整段）",
+      "pass": true,
+      "detail": "/starveMinutes/"
+    },
+    {
+      "id": "S7-L1-OLD",
+      "desc": "L1 旧的整段饥饿伤害已移除",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-L2",
+      "desc": "L2 义工先治疗回血再走时间（before 而非 after）",
+      "pass": true,
+      "detail": "/先结算治疗与回血，再走三小时/"
+    },
+    {
+      "id": "S7-L2-ORDER",
+      "desc": "L2 义工时间扣除不再先于治疗",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-L3-FN",
+      "desc": "L3 等待类时长有生命保护函数",
+      "pass": true,
+      "detail": "/function guardedWait/"
+    },
+    {
+      "id": "S7-L3-USE",
+      "desc": "L3 等开工 + 等开门都走 guardedWait",
+      "pass": true,
+      "detail": "调用 3 次（定义 + 两处使用）"
+    },
+    {
+      "id": "S7-L3-CONFIRM",
+      "desc": "L3 危险等待弹确认（硬撑/先不去）",
+      "pass": true,
+      "detail": "/forceWait/"
+    },
+    {
+      "id": "S7-L4-FLAG",
+      "desc": "L4 公厕每日次数 flag",
+      "pass": true,
+      "detail": "/toiletUsedDay/"
+    },
+    {
+      "id": "S7-L4-TIME",
+      "desc": "L4 公厕不再是 0 分钟白嫖",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-L5-CHOOSE",
+      "desc": "L5 合并站提供地铁/公交选择",
+      "pass": true,
+      "detail": "/function openTransitModeChoice/"
+    },
+    {
+      "id": "S7-L5-BUS",
+      "desc": "L5 公交页签复用 openTransitStop",
+      "pass": true,
+      "detail": "/openTransitStop\\(stop\\.id, \"bus\"\\)/"
+    },
+    {
+      "id": "S7-L5-MERGED",
+      "desc": "L5 仅合并站走选择弹窗",
+      "pass": true,
+      "detail": "/busStop = stop\\.modes\\.includes\\(\"bus\"\\)/"
+    },
+    {
+      "id": "S7-L6-FN",
+      "desc": "L6 ¥2500 即时结算函数",
+      "pass": true,
+      "detail": "/function settleFinalRent/"
+    },
+    {
+      "id": "S7-L6-SAVE",
+      "desc": "L6 胜利结局保留存档（stallRented+ending 在档）",
+      "pass": true,
+      "detail": "/keepEndingSave/"
+    },
+    {
+      "id": "S7-L6-READ",
+      "desc": "L6 读档识别已租/结局（不再重复付款）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-L6-NO-ANIM",
+      "desc": "L6 结局不再依赖 3 秒动画（无 timeSkip 3000 的收尾）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-L7-FN",
+      "desc": "L7 小游戏中途退出计成本",
+      "pass": true,
+      "detail": "/function abandonJob/"
+    },
+    {
+      "id": "S7-L7-HOOK",
+      "desc": "L7 4 个小游戏都挂了 started/completed 退出计费",
+      "pass": true,
+      "detail": "挂载 4 / 4"
+    },
+    {
+      "id": "S7-L7-SHIFT",
+      "desc": "L7 退出也记班次（防刷随机题面）",
+      "pass": true,
+      "detail": "/recordJobShift\\(job\\);[\\s\\S]{0,120}?state\\.stats\\.failedJobs/"
+    },
+    {
+      "id": "S7-L8-MIGRATE",
+      "desc": "L8 hydrateState 旧 deadline→deadlineAbs 迁移",
+      "pass": true,
+      "detail": "/function migrateActiveDelivery/"
+    },
+    {
+      "id": "S7-L8-FINITE",
+      "desc": "L8 remainingDeliveryMinutes NaN 防御",
+      "pass": true,
+      "detail": "/Number\\.isFinite\\(remaining\\) \\? remaining : 0/"
+    },
+    {
+      "id": "S7-L8-MONEY",
+      "desc": "L8 money 用 finiteNumber 兜底（禁止 NaN 入档）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-W1-DIST",
+      "desc": "W1 distanceMeters 优先 MapSystem.toMeters（带旧算法回退）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-W1-WALK",
+      "desc": "W1 formatWalkTime 优先 MapSystem.walkTimeSeconds（带旧算法回退）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-W1-COPY",
+      "desc": "W1 生存指南比例尺文案改为真实经纬度 1:10",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-W1-SPEED",
+      "desc": "W1 未改 WALK_SPEED（手感不变）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-I1-SPAWNS",
+      "desc": "I1 每间房显式出生点（13 个）",
+      "pass": true,
+      "detail": "显式 spawn 13 条"
+    },
+    {
+      "id": "S7-I1-FALLBACK",
+      "desc": "I1 出生点 walkable 校验 + 最近空位回退",
+      "pass": true,
+      "detail": "/function findSafeSpawn/"
+    },
+    {
+      "id": "S7-I1-USE",
+      "desc": "I1 enter()/enterMetro() 都使用 findSafeSpawn",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-I2",
+      "desc": "I2 茶楼柜台移到左前侧（不再正对门洞）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-I3-DOT",
+      "desc": "I3 出门热点要求更大朝向 + 距离罚分",
+      "pass": true,
+      "detail": "/const minDot = h\\.action === \"exit\" \\? 0\\.42 : 0\\.2/"
+    },
+    {
+      "id": "S7-I5-VIEW",
+      "desc": "I5 窗后街景天光贴图",
+      "pass": true,
+      "detail": "/function windowViewTexture/"
+    },
+    {
+      "id": "S7-I5-GLASS",
+      "desc": "I5 窗改成透明玻璃",
+      "pass": true,
+      "detail": "/transparent: true,[\\s\\S]{0,120}?opacity: 0\\.26/"
+    },
+    {
+      "id": "S7-I6-TEX",
+      "desc": "I6 门洞外街景承接面",
+      "pass": true,
+      "detail": "/function streetBackdropTexture/"
+    },
+    {
+      "id": "S7-I6-USE",
+      "desc": "I6 房间与地铁站厅都铺了门洞街景",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-I6-OPAQUE",
+      "desc": "I6 街景贴图先铺满画布（避免未绘制黑条）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "S7-L1-A",
+      "desc": "L1a 饱食15/HP35/推进8.5h 落地 HP≈5.24",
+      "pass": true,
+      "detail": "HP=5.244（<20，按规则结束）"
+    },
+    {
+      "id": "S7-L1-B",
+      "desc": "L1b 饱食15/HP50/推进8.5h 落地 HP≈20.24 存活",
+      "pass": true,
+      "detail": "HP=20.244 (>20 存活)"
+    },
+    {
+      "id": "S7-L1-C",
+      "desc": "L1c 大段 vs ≤10 分钟小步落地一致（±0.5）",
+      "pass": true,
+      "detail": "big=5.244 small=5.244 diff=0.0000"
+    },
+    {
+      "id": "S7-W1-COPY2",
+      "desc": "W1 手册不再承诺 1.6×1.1 公里",
+      "pass": true,
+      "detail": ""
+    }
+  ]
+}
