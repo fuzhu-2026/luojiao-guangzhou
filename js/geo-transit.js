@@ -1,4 +1,4 @@
-/* =========================================================
+﻿/* =========================================================
    落脚广州 · 2015–2017 真实公共交通线网（阶段一地理数据）
    window.GEO_TRANSIT = { MODES, STOPS, LINES }
 
@@ -156,7 +156,7 @@
     { id: "huanghuagang", name: "黄花岗", lat: 23.1436235, lng: 113.2943388, modes: ["metro"] },
     { id: "shaheding", name: "沙河顶", lat: 23.1498650, lng: 113.3013404, modes: ["metro"] },
     { id: "tianpingjia", name: "天平架", lat: 23.1621946, lng: 113.3154443, modes: ["metro"] },
-    { id: "changban", name: "长湴", lat: 23.1810174, lng: 113.3442282, modes: ["metro"] },
+    { id: "changban", name: "长湴", lat: 23.1810174, lng: 113.3431832, modes: ["metro"] },
     { id: "zhiwuyuan", name: "植物园", lat: 23.1921968, lng: 113.3598888, modes: ["metro"] },
 
     // —— 8 号线：凤凰新村—万胜围（全段在框内；北延段 2019-2020 才开通不收录）——
