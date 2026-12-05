@@ -1261,6 +1261,11 @@
       expo: drawExpo,
       gate: drawGate,
       mountain: drawMountainIcon,
+      zhenhai: drawZhenhai,
+      cathedral: drawCathedral,
+      customs: drawCustoms,
+      haixinsha: drawHaixinsha,
+      opera: drawOpera,
       lake: function () {}
     };
     D.LANDMARKS.forEach(lm => {
@@ -1422,76 +1427,129 @@
   }
 
   function drawFiveRams(g, x, y) {
-    // little rocky hill
-    g.fillStyle = "rgba(121,129,103,.6)";
+    // 越秀山五羊石像：花岗岩台座 + 领头公羊 + 四只小羊环抱
+    g.fillStyle = "rgba(121,129,103,.62)";
     g.beginPath();
-    g.moveTo(x - 32, y + 17);
-    g.quadraticCurveTo(x - 20, y - 7, x - 4, y - 14);
-    g.quadraticCurveTo(x + 12, y - 7, x + 28, y + 17);
+    g.moveTo(x - 34, y + 19);
+    g.quadraticCurveTo(x - 22, y - 2, x - 6, y - 8);
+    g.quadraticCurveTo(x + 12, y - 2, x + 33, y + 19);
     g.closePath();
     g.fill();
     g.strokeStyle = "rgba(68,86,65,.4)";
     g.lineWidth = 0.8;
     g.stroke();
-    // five tiny rams
-    const rnd = mulberry32(2901);
-    for (let i = 0; i < 5; i++) {
-      const sx = x - 24 + i * 11 + rnd() * 2;
-      const sy = y + 7 - i * 2 - Math.abs(2 - i) * 4;
-      g.fillStyle = "#e6dbc2";
-      g.beginPath();
-      g.ellipse(sx, sy, 5, 3.1, -0.2, 0, Math.PI * 2);
-      g.fill();
-      g.beginPath(); g.arc(sx + 4, sy - 2, 2.1, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = "rgba(104,94,71,.55)";
-      g.lineWidth = 0.6;
-      g.beginPath();
-      g.arc(sx + 3, sy - 2.8, 1.5, 3.5, 5.4);
+    // 花岗岩台座（两级）
+    g.fillStyle = "#cbbfa4";
+    g.fillRect(x - 26, y + 3, 52, 6);
+    g.fillRect(x - 22, y + 9, 44, 5);
+    g.strokeStyle = "rgba(104,94,71,.35)";
+    g.lineWidth = 0.6;
+    g.strokeRect(x - 26, y + 3, 52, 6);
+    // 单只石羊：躯干 + 四腿 + 昂起的头 + 螺旋角
+    const ram = (cx, cy, s, hx, hy) => {
+      g.save();
+      g.translate(cx, cy);
+      g.scale(s, s);
+      g.fillStyle = "#e8ddc4";
+      g.beginPath(); g.ellipse(0, 0, 7.4, 4.4, -0.06, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = "rgba(104,94,71,.5)";
+      g.lineWidth = 0.55;
       g.stroke();
-      g.beginPath(); g.moveTo(sx - 4, sy + 2); g.lineTo(sx - 5, sy + 7); g.stroke();
-    }
+      g.beginPath(); g.moveTo(-5, 3.4); g.lineTo(-5.6, 7.2); g.stroke();
+      g.beginPath(); g.moveTo(-2.6, 3.6); g.lineTo(-2.8, 7.4); g.stroke();
+      g.beginPath(); g.moveTo(3.2, 3.6); g.lineTo(3.4, 7.2); g.stroke();
+      g.beginPath(); g.moveTo(5.4, 3.2); g.lineTo(5.8, 7); g.stroke();
+      g.beginPath(); g.arc(hx, hy, 2.9, 0, Math.PI * 2);
+      g.fillStyle = "#eee3cb"; g.fill();
+      g.strokeStyle = "rgba(104,94,71,.5)"; g.lineWidth = 0.5; g.stroke();
+      g.strokeStyle = "#8d7f61";
+      g.lineWidth = 0.9;
+      g.beginPath(); g.arc(hx - 0.8, hy - 1.2, 1.9, Math.PI * 0.2, Math.PI * 1.5); g.stroke();
+      g.beginPath(); g.arc(hx + 0.8, hy - 1.2, 1.9, Math.PI * 1.5, Math.PI * 0.2); g.stroke();
+      g.restore();
+    };
+    ram(x - 15, y + 0.4, 0.86, 4.4, -3.2);
+    ram(x + 9, y + 1, 0.9, -4.0, -3.4);
+    ram(x - 1, y - 3.4, 1.18, 5.0, -5.6);   // 领头公羊
+    ram(x - 22, y + 4.8, 0.72, 3.4, -2.8);
+    ram(x + 19, y + 5, 0.7, -3.2, -2.8);
     iconLabel(g, "五羊石像", x, y + 72, 11);
   }
 
   function drawHall(g, x, y) {
-    shadowEllipse(g, x, y, 43, 12, 0.15);
-    // base
-    g.fillStyle = "#e8dcc2";
-    g.fillRect(x - 39, y - 4, 78, 11);
-    g.strokeStyle = "rgba(101,86,62,.25)";
-    g.strokeRect(x - 39, y - 4, 78, 11);
-    // walls
-    g.fillStyle = "#d6c4a4";
-    g.fillRect(x - 30, y - 20, 60, 19);
-    g.fillStyle = "rgba(146,117,79,.25)";
-    for (let i = 0; i < 5; i++) g.fillRect(x - 23 + i * 11, y - 16, 4, 12);
-    // octagonal blue roof
+    // 中山纪念堂：白墙红柱 + 宝蓝琉璃八角攒尖顶（双层檐）+ 台阶
+    shadowEllipse(g, x, y, 45, 12, 0.15);
+    // 台阶
+    g.fillStyle = "#e5d8bd";
     g.beginPath();
-    g.moveTo(x, y - 44);
-    g.lineTo(x + 38, y - 27);
-    g.lineTo(x + 33, y - 15);
-    g.lineTo(x - 33, y - 15);
-    g.lineTo(x - 38, y - 27);
+    g.moveTo(x - 46, y + 7);
+    g.lineTo(x + 46, y + 7);
+    g.lineTo(x + 40, y + 1);
+    g.lineTo(x - 40, y + 1);
     g.closePath();
-    const roofGrad = g.createLinearGradient(x, y - 44, x, y - 15);
-    roofGrad.addColorStop(0, "#5c8490");
-    roofGrad.addColorStop(1, "#345d6b");
-    g.fillStyle = roofGrad;
     g.fill();
-    g.strokeStyle = "rgba(45,72,81,.65)";
-    g.lineWidth = 0.8;
+    g.strokeStyle = "rgba(101,86,62,.3)";
+    g.lineWidth = 0.6;
     g.stroke();
-    g.strokeStyle = "rgba(220,226,207,.23)";
-    for (let i = 1; i < 5; i++) {
-      g.beginPath();
-      g.moveTo(x, y - 44);
-      g.lineTo(x - 38 + i * 19, y - 27);
-      g.stroke();
+    // 台基 + 白墙主体
+    g.fillStyle = "#dcccaa";
+    g.fillRect(x - 36, y - 7, 72, 9);
+    g.fillStyle = "#efe4cc";
+    g.fillRect(x - 30, y - 22, 60, 16);
+    // 红柱门廊
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = i % 2 === 0 ? "#a9553f" : "#b25c45";
+      g.fillRect(x - 26 + i * 10.4, y - 20, 2.6, 14);
     }
+    // 尖拱窗
+    g.fillStyle = "rgba(96,120,106,.55)";
+    for (let i = 0; i < 4; i++) {
+      const wx = x - 19 + i * 13;
+      g.beginPath();
+      g.arc(wx, y - 19, 2.2, Math.PI, 0);
+      g.lineTo(wx + 2.2, y - 9);
+      g.lineTo(wx - 2.2, y - 9);
+      g.closePath();
+      g.fill();
+    }
+    // 宝蓝琉璃八角顶（上下两层檐）
+    const roof = (halfW, apexY, eaveY) => {
+      g.beginPath();
+      g.moveTo(x, apexY);
+      g.lineTo(x + halfW * 0.72, eaveY - 3);
+      g.quadraticCurveTo(x + halfW, eaveY - 1, x + halfW + 3, eaveY + 1.5);
+      g.quadraticCurveTo(x + halfW * 0.6, eaveY + 2.4, x, eaveY + 2.8);
+      g.quadraticCurveTo(x - halfW * 0.6, eaveY + 2.4, x - halfW - 3, eaveY + 1.5);
+      g.quadraticCurveTo(x - halfW, eaveY - 1, x - halfW * 0.72, eaveY - 3);
+      g.closePath();
+      const grad = g.createLinearGradient(x, apexY, x, eaveY + 3);
+      grad.addColorStop(0, "#5f8a96");
+      grad.addColorStop(1, "#33596a");
+      g.fillStyle = grad;
+      g.fill();
+      g.strokeStyle = "rgba(45,72,81,.65)";
+      g.lineWidth = 0.8;
+      g.stroke();
+      g.strokeStyle = "rgba(220,226,207,.22)";
+      g.lineWidth = 0.5;
+      for (let i = 1; i < 6; i++) {
+        const t = i / 6;
+        g.beginPath();
+        g.moveTo(x, apexY + 1);
+        g.lineTo(x - halfW + t * halfW * 2, eaveY + 1.4);
+        g.stroke();
+      }
+    };
+    roof(30, y - 40, y - 27);
+    roof(38, y - 33, y - 19);
+    // 宝顶
     g.fillStyle = "#b9a57c";
-    g.beginPath(); g.arc(x, y - 45, 3, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(x, y - 41, 3, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(120,104,74,.6)";
+    g.lineWidth = 0.6;
+    g.stroke();
     g.fillStyle = "#f1e8d3";
-    g.fillRect(x - 4, y - 2, 8, 8);
+    g.fillRect(x - 4, y - 4, 8, 5);
     iconLabel(g, "中山纪念堂", x, y + 47, 11);
   }
 
@@ -1600,50 +1658,92 @@
   }
 
   function drawShamian(g, x, y) {
-    // trees
-    drawTree(g, x - 54, y + 9, 11, mulberry32(44));
-    drawTree(g, x + 49, y + 1, 12, mulberry32(45));
-    drawTree(g, x - 18, y - 30, 8, mulberry32(46));
-    // buildings
-    for (let i = 0; i < 3; i++) {
-      const bx = x - 47 + i * 32;
-      g.fillStyle = i === 1 ? "#e6d8be" : "#decfb4";
-      g.fillRect(bx, y - 22, 28, 24);
-      g.fillStyle = "rgba(108,92,67,.26)";
-      g.fillRect(bx + 4, y - 26, 20, 4);
+    // 沙面岛：欧式建筑群（红砖/奶白/拱窗/小圆顶/塔楼）+ 榕树 + 江边步道
+    drawTree(g, x - 58, y + 9, 11, mulberry32(44));
+    drawTree(g, x + 52, y + 4, 12, mulberry32(45));
+    drawTree(g, x - 16, y - 32, 8, mulberry32(46));
+    drawTree(g, x + 34, y - 26, 7, mulberry32(47));
+    const bldg = (bx, w, h, wall, roofStyle) => {
+      g.fillStyle = wall;
+      g.fillRect(bx, y - h, w, h + 4);
+      g.fillStyle = "rgba(108,92,67,.22)";
+      g.fillRect(bx, y - h, w, 3);
       g.strokeStyle = "rgba(112,95,68,.36)";
       g.lineWidth = 0.6;
-      g.strokeRect(bx, y - 22, 28, 24);
+      g.strokeRect(bx, y - h, w, h + 4);
+      // 两排拱窗
       g.strokeStyle = "rgba(80,103,87,.55)";
-      for (let j = 0; j < 3; j++) {
-        g.beginPath();
-        g.arc(bx + 6 + j * 8, y - 8, 2.5, Math.PI, 0);
-        g.lineTo(bx + 8.5 + j * 8, y - 2);
-        g.lineTo(bx + 3.5 + j * 8, y - 2);
-        g.stroke();
+      g.lineWidth = 0.55;
+      for (let row = 0; row < 2; row++) {
+        for (let j = 0; j < 3; j++) {
+          const wx = bx + 5 + j * (w - 10) / 2;
+          const wy = y - h + 6 + row * 10;
+          if (wx + 3 > bx + w - 3) continue;
+          g.beginPath();
+          g.arc(wx, wy, 2.2, Math.PI, 0);
+          g.lineTo(wx + 2.2, wy + 4.5);
+          g.lineTo(wx - 2.2, wy + 4.5);
+          g.closePath();
+          g.stroke();
+        }
       }
-    }
-    // riverside promenade
+      if (roofStyle === "dome") {
+        g.fillStyle = "#b98e6a";
+        g.beginPath();
+        g.arc(bx + w / 2, y - h - 1, w / 2.4, Math.PI, 0);
+        g.fill();
+        g.strokeStyle = "rgba(96,72,52,.4)";
+        g.lineWidth = 0.5;
+        g.stroke();
+      } else if (roofStyle === "tower") {
+        g.fillStyle = "#cbbfa4";
+        g.fillRect(bx + w / 2 - 4, y - h - 9, 8, 9);
+        g.fillStyle = "#6b7d6d";
+        g.beginPath();
+        g.moveTo(bx + w / 2 - 5.4, y - h - 9);
+        g.lineTo(bx + w / 2, y - h - 15);
+        g.lineTo(bx + w / 2 + 5.4, y - h - 9);
+        g.closePath();
+        g.fill();
+      } else {
+        g.fillStyle = "rgba(108,92,67,.3)";
+        g.fillRect(bx - 1.4, y - h - 3.4, w + 2.8, 3.4);
+      }
+    };
+    bldg(x - 48, 30, 22, "#e2d3b6", "cornice");
+    bldg(x - 14, 32, 27, "#d8c3a2", "dome");
+    bldg(x + 22, 28, 20, "#e8dcc4", "tower");
+    bldg(x + 48, 18, 15, "#ddcdb0", "cornice");
+    // 江边步道 + 栏杆 + 灯柱
     g.strokeStyle = "rgba(239,231,212,.65)";
-    g.lineWidth = 2;
+    g.lineWidth = 3;
     g.beginPath(); g.moveTo(x - 70, y + 18); g.lineTo(x + 70, y + 16); g.stroke();
-    iconLabel(g, "沙面", x + 4, y + 51, 12);
+    g.strokeStyle = "rgba(150,140,116,.5)";
+    g.lineWidth = 0.8;
+    g.beginPath(); g.moveTo(x - 70, y + 15); g.lineTo(x + 70, y + 13); g.stroke();
+    g.fillStyle = "rgba(90,82,60,.5)";
+    for (let i = 0; i < 7; i++) {
+      const lx = x - 63 + i * 21;
+      g.beginPath(); g.arc(lx, y + 13, 1.1, 0, Math.PI * 2); g.fill();
+    }
+    iconLabel(g, "沙面", x + 2, y + 51, 12);
   }
 
   function drawCBD(g, x, y) {
+    // 珠江新城天际线：东西塔双地标 + 中信尖顶 + 玻璃幕墙楼群
     const towers = [
-      { dx: -78, h: 105, w: 25, color: "#7f9b98" },
-      { dx: -42, h: 155, w: 30, color: "#77938f" },
-      { dx: 4, h: 125, w: 27, color: "#93aaa1" },
-      { dx: 45, h: 180, w: 33, color: "#6e8c88" },
-      { dx: 88, h: 75, w: 24, color: "#9cac9f" }
+      { dx: -85, h: 78, w: 22, color: "#7f9b98", kind: "plain" },
+      { dx: -55, h: 118, w: 26, color: "#77938f", kind: "plain" },
+      { dx: -22, h: 196, w: 30, color: "#6e8c88", kind: "west" },
+      { dx: 18, h: 214, w: 32, color: "#647f7b", kind: "east" },
+      { dx: 56, h: 128, w: 26, color: "#93aaa1", kind: "plain" },
+      { dx: 88, h: 168, w: 22, color: "#8aa39b", kind: "citic" }
     ];
-    // skyline shadow
     g.fillStyle = "rgba(58,86,78,.1)";
     g.beginPath();
-    g.ellipse(x, y + 4, 115, 14, 0, 0, Math.PI * 2);
+    g.ellipse(x, y + 4, 118, 14, 0, 0, Math.PI * 2);
     g.fill();
-    towers.forEach((t, i) => {
+    towers.forEach(t => {
       const bx = x + t.dx - t.w / 2;
       const by = y - t.h;
       g.fillStyle = "rgba(67,81,66,.13)";
@@ -1653,30 +1753,49 @@
       g.strokeStyle = "rgba(53,77,70,.5)";
       g.lineWidth = 0.7;
       g.strokeRect(bx, by, t.w, t.h);
-      // glass highlight
       g.fillStyle = "rgba(222,230,213,.17)";
-      g.fillRect(bx + 3, by + 3, t.w * 0.32, t.h - 7);
-      // windows
-      g.strokeStyle = "rgba(232,231,207,.2)";
-      g.lineWidth = 0.55;
-      for (let wy = by + 8; wy < y - 6; wy += 7) {
-        g.beginPath(); g.moveTo(bx + 3, wy); g.lineTo(bx + t.w - 3, wy); g.stroke();
+      g.fillRect(bx + 3, by + 3, t.w * 0.3, t.h - 7);
+      // 竖向幕墙线
+      g.strokeStyle = "rgba(232,231,207,.19)";
+      g.lineWidth = 0.5;
+      for (let wx = bx + 4; wx < bx + t.w - 3; wx += 5) {
+        g.beginPath(); g.moveTo(wx, by + 5); g.lineTo(wx, y - 4); g.stroke();
       }
-      // tops
-      if (i === 3) {
-        g.strokeStyle = "rgba(55,80,73,.6)";
-        g.beginPath(); g.moveTo(x + t.dx, by); g.lineTo(x + t.dx, by - 14); g.stroke();
+      // 顶部造型：东塔斜切冠 / 西塔弧顶 / 中信双天线
+      if (t.kind === "east") {
+        g.fillStyle = "rgba(216,222,205,.4)";
+        g.beginPath();
+        g.moveTo(bx + t.w * 0.2, by);
+        g.lineTo(bx + t.w * 0.8, by - 9);
+        g.lineTo(bx + t.w, by);
+        g.closePath();
+        g.fill();
+      } else if (t.kind === "west") {
+        g.fillStyle = "rgba(216,222,205,.36)";
+        g.beginPath();
+        g.arc(bx + t.w / 2, by, t.w * 0.5, Math.PI, 0);
+        g.fill();
+      } else if (t.kind === "citic") {
+        g.strokeStyle = "rgba(55,80,73,.65)";
+        g.lineWidth = 1;
+        [-t.w * 0.3, t.w * 0.3].forEach(dx2 => {
+          g.beginPath();
+          g.moveTo(bx + t.w / 2 + dx2, by);
+          g.lineTo(bx + t.w / 2 + dx2, by - 12);
+          g.stroke();
+        });
+        g.fillStyle = "rgba(216,222,205,.38)";
+        g.fillRect(bx + t.w * 0.2, by - 3, t.w * 0.6, 3);
       } else {
         g.fillStyle = "rgba(216,220,201,.38)";
         g.fillRect(bx + t.w * 0.25, by - 3, t.w * 0.5, 3);
       }
     });
-    // clouds at building height
     g.strokeStyle = "rgba(248,241,226,.38)";
     g.lineWidth = 2.4;
     g.beginPath();
-    g.moveTo(x - 115, y - 106);
-    g.bezierCurveTo(x - 80, y - 112, x - 55, y - 97, x - 25, y - 102);
+    g.moveTo(x - 118, y - 120);
+    g.bezierCurveTo(x - 82, y - 126, x - 55, y - 112, x - 25, y - 118);
     g.stroke();
     iconLabel(g, "珠江新城", x + 12, y + 48, 11);
   }
@@ -1740,59 +1859,90 @@
   }
 
   function drawTower(g, x, y) {
-    // iconic tower, deliberately large — tourist-map style
+    // 广州塔：双曲收腰的扭转网格形象，游客地图式放大绘制
     g.save();
     g.translate(x, y);
-    // base shadow
+    // 基座广场：外圈铺装 + 内圈平台 + 栏杆点
     g.fillStyle = "rgba(55,74,63,.16)";
     g.beginPath(); g.ellipse(4, 8, 46, 13, 0, 0, Math.PI * 2); g.fill();
-    // promenade
     g.fillStyle = "rgba(232,223,203,.7)";
     g.beginPath(); g.ellipse(0, 6, 63, 15, 0, 0, Math.PI * 2); g.fill();
     g.strokeStyle = "rgba(126,111,84,.25)";
     g.lineWidth = 0.7;
     g.stroke();
-    // legs
-    g.strokeStyle = "#3d655e";
-    g.lineWidth = 2.2;
-    g.fillStyle = "rgba(168,195,183,.46)";
+    g.beginPath(); g.ellipse(0, 5, 46, 10.5, 0, 0, Math.PI * 2);
+    g.strokeStyle = "rgba(126,111,84,.16)";
+    g.stroke();
+    g.fillStyle = "rgba(94,86,64,.32)";
+    for (let i = 0; i < 22; i++) {
+      const a = i / 22 * Math.PI * 2;
+      g.beginPath();
+      g.arc(Math.cos(a) * 59, 6 + Math.sin(a) * 14, 0.85, 0, Math.PI * 2);
+      g.fill();
+    }
+    // 塔身：正面沙漏形轮廓（腰在高处收窄）
     g.beginPath();
     g.moveTo(-19, 2);
-    g.bezierCurveTo(-23, -52, -13, -146, -6, -212);
+    g.bezierCurveTo(-23, -56, -8, -128, -6, -212);
     g.lineTo(6, -212);
-    g.bezierCurveTo(13, -146, 23, -52, 19, 2);
+    g.bezierCurveTo(8, -128, 23, -56, 19, 2);
     g.closePath();
+    const bodyGrad = g.createLinearGradient(-19, 0, 19, 0);
+    bodyGrad.addColorStop(0, "rgba(187,209,197,.6)");
+    bodyGrad.addColorStop(0.45, "rgba(150,181,171,.42)");
+    bodyGrad.addColorStop(1, "rgba(200,217,204,.6)");
+    g.fillStyle = bodyGrad;
     g.fill();
+    g.strokeStyle = "#3d655e";
+    g.lineWidth = 2.2;
     g.stroke();
-    // lattice crossbars
-    g.strokeStyle = "rgba(60,96,88,.6)";
+    // 扭转网格：水平环 + 双向斜撑
+    g.strokeStyle = "rgba(56,92,84,.55)";
     g.lineWidth = 0.65;
-    for (let i = 1; i < 16; i++) {
-      const t = i / 16;
-      const y1 = -t * 208;
+    for (let i = 1; i < 18; i++) {
+      const t = i / 18;
+      const yy = -t * 208;
       const half = 19 - Math.sin(t * Math.PI) * 13;
       if (i % 2 === 0) {
-        g.beginPath(); g.moveTo(-half, y1); g.lineTo(half, y1); g.stroke();
+        g.beginPath();
+        g.moveTo(-half, yy);
+        g.quadraticCurveTo(0, yy + 1.2, half, yy);
+        g.stroke();
       }
-      g.beginPath();
-      g.moveTo(-half, y1);
-      g.lineTo(half, y1 - 14);
-      g.stroke();
+      g.beginPath(); g.moveTo(-half, yy); g.lineTo(half, yy - 13); g.stroke();
+      g.beginPath(); g.moveTo(half, yy); g.lineTo(-half, yy - 13); g.stroke();
     }
-    // observation deck
-    g.fillStyle = "rgba(243,235,216,.9)";
-    g.beginPath(); g.ellipse(0, -140, 25, 7, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "rgba(57,87,79,.7)";
-    g.lineWidth = 0.8;
-    g.stroke();
-    g.beginPath(); g.ellipse(0, -97, 17, 5, 0, 0, Math.PI * 2); g.stroke();
-    // mast
-    g.strokeStyle = "#41645c";
+    // 塔身左缘反光
+    g.strokeStyle = "rgba(247,245,233,.45)";
     g.lineWidth = 1.3;
-    g.beginPath(); g.moveTo(0, -212); g.lineTo(0, -248); g.stroke();
+    g.beginPath();
+    g.moveTo(-15, -8);
+    g.bezierCurveTo(-18, -66, -7, -140, -5.4, -206);
+    g.stroke();
+    // 三段观景平台（自上而下收放）
+    const deck = (dy, rx, ry) => {
+      g.beginPath(); g.ellipse(0, dy, rx, ry, 0, 0, Math.PI * 2);
+      g.fillStyle = "rgba(243,235,216,.9)"; g.fill();
+      g.strokeStyle = "rgba(57,87,79,.7)";
+      g.lineWidth = 0.8;
+      g.stroke();
+    };
+    deck(-176, 15, 4.6);   // 天线平台
+    deck(-140, 26, 7.4);   // 主观光层
+    g.beginPath(); g.ellipse(0, -97, 17, 5, 0, 0, Math.PI * 2);
+    g.strokeStyle = "rgba(57,87,79,.55)";
+    g.stroke();             // 低区平台
+    // 天线桅杆：三级收细 + 航空障碍灯
+    g.strokeStyle = "#41645c";
+    g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(0, -212); g.lineTo(0, -224); g.stroke();
+    g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(0, -224); g.lineTo(0, -240); g.stroke();
+    g.lineWidth = 0.9;
+    g.beginPath(); g.moveTo(0, -240); g.lineTo(0, -250); g.stroke();
     g.fillStyle = "#b34c38";
-    g.beginPath(); g.arc(0, -249, 2.4, 0, Math.PI * 2); g.fill();
-    // warm glow at top
+    g.beginPath(); g.arc(0, -249, 2.3, 0, Math.PI * 2); g.fill();
+    // 顶部暖光
     const glow = g.createRadialGradient(0, -240, 1, 0, -240, 26);
     glow.addColorStop(0, "rgba(229,180,100,.35)");
     glow.addColorStop(1, "rgba(229,180,100,0)");
@@ -1806,35 +1956,57 @@
     shadowEllipse(g, x, y, 140, 23, 0.12);
     g.save();
     g.translate(x, y);
-    // three sail-like halls
-    for (let i = 0; i < 4; i++) {
-      const bx = -126 + i * 66;
-      g.fillStyle = "rgba(224,222,208,.94)";
+    // 广交会展馆：一期四座波浪顶 + 二期两座大跨度顶 + 中央连廊
+    for (let i = 0; i < 6; i++) {
+      const bx = -132 + i * 45;
+      const big = i >= 4;
+      const h = big ? 44 : 32;
+      const w = big ? 42 : 38;
       g.beginPath();
       g.moveTo(bx, 0);
-      g.quadraticCurveTo(bx + 7, -41, bx + 31, -24);
-      g.quadraticCurveTo(bx + 55, -8, bx + 58, 0);
+      g.quadraticCurveTo(bx + w * 0.18, -h * 0.85, bx + w * 0.42, -h * 0.62);
+      g.quadraticCurveTo(bx + w * 0.62, -h * 0.42, bx + w * 0.78, -h * 0.9);
+      g.quadraticCurveTo(bx + w * 0.9, -h * 0.4, bx + w, 0);
       g.closePath();
+      g.fillStyle = "rgba(226,223,208,.95)";
       g.fill();
-      g.strokeStyle = "rgba(93,111,101,.4)";
+      g.strokeStyle = "rgba(93,111,101,.42)";
       g.lineWidth = 0.8;
       g.stroke();
+      // 玻璃幕墙竖线
       g.strokeStyle = "rgba(116,142,139,.5)";
-      g.lineWidth = 0.9;
+      g.lineWidth = 0.55;
+      for (let gl = 1; gl < 5; gl++) {
+        const gx = bx + w * gl / 5;
+        g.beginPath();
+        g.moveTo(gx, -2);
+        g.lineTo(gx, -h * (0.3 + 0.5 * Math.sin(gl * 1.3)));
+        g.stroke();
+      }
+      // 屋脊高光
+      g.strokeStyle = "rgba(247,243,231,.6)";
+      g.lineWidth = 0.7;
       g.beginPath();
-      g.moveTo(bx + 4, -3);
-      g.quadraticCurveTo(bx + 15, -30, bx + 29, -21);
+      g.moveTo(bx + w * 0.3, -h * 0.72);
+      g.quadraticCurveTo(bx + w * 0.55, -h * 0.5, bx + w * 0.8, -h * 0.78);
       g.stroke();
-      g.fillStyle = "rgba(79,120,121,.55)";
-      g.fillRect(bx + 4, -3, 47, 3);
+      // 底座
+      g.fillStyle = "rgba(79,120,121,.5)";
+      g.fillRect(bx + 2, -2.4, w - 4, 3);
     }
-    // flag row
-    for (let i = 0; i < 10; i++) {
+    // 中央连廊
+    g.fillStyle = "rgba(210,204,186,.9)";
+    g.fillRect(-60, -8, 52, 8);
+    g.strokeStyle = "rgba(93,111,101,.35)";
+    g.lineWidth = 0.6;
+    g.strokeRect(-60, -8, 52, 8);
+    // 旗列
+    for (let i = 0; i < 12; i++) {
       g.fillStyle = ["#b5543f", "#d1a54d", "#5f8778", "#6d8496"][i % 4];
-      g.fillRect(x - 137 + i * 31, y + 7, 5, 3);
+      g.fillRect(-137 + i * 23, 6, 5, 3);
       g.strokeStyle = "rgba(92,83,62,.4)";
       g.lineWidth = 0.5;
-      g.beginPath(); g.moveTo(x - 136 + i * 31, y + 7); g.lineTo(x - 136 + i * 31, y + 13); g.stroke();
+      g.beginPath(); g.moveTo(-136 + i * 23, 6); g.lineTo(-136 + i * 23, 12); g.stroke();
     }
     g.restore();
     iconLabel(g, "琶洲 · 广交会展馆", x, y + 53, 11);
@@ -1883,6 +2055,216 @@
     g.strokeStyle = "rgba(245,238,222,.3)";
     g.lineWidth = 3;
     g.beginPath(); g.moveTo(x - 90, y + 50); g.bezierCurveTo(x - 50, y + 38, x - 20, y + 58, x + 20, y + 43); g.stroke();
+  }
+
+  // ---------------------------------------------------------
+  // 近现代地标（新增大图细节）：镇海楼 / 石室 / 粤海关 / 海心沙 / 大剧院
+  // ---------------------------------------------------------
+  function drawZhenhai(g, x, y) {
+    // 越秀山上的五层红墙楼阁：红砂岩台基 + 逐层收分 + 绿琉璃瓦檐
+    shadowEllipse(g, x, y, 36, 8, 0.12);
+    g.fillStyle = "rgba(118,131,105,.38)";
+    g.beginPath();
+    g.moveTo(x - 40, y + 14);
+    g.quadraticCurveTo(x - 18, y - 2, x - 4, y - 6);
+    g.quadraticCurveTo(x + 16, y - 2, x + 40, y + 14);
+    g.closePath();
+    g.fill();
+    // 台基
+    g.fillStyle = "#b0876a";
+    g.fillRect(x - 17, y + 2, 34, 8);
+    // 五层楼身
+    for (let i = 0; i < 5; i++) {
+      const w = 26 - i * 3.6;
+      const baseY = y + 2 - (i + 1) * 8.2;
+      g.fillStyle = i % 2 === 0 ? "#b4543f" : "#aa4d3a";
+      g.fillRect(x - w / 2, baseY, w, 7.4);
+      g.fillStyle = "rgba(243,235,214,.55)";
+      g.fillRect(x - w / 2 + 2.6, baseY + 2.4, 2.2, 2.8);
+      g.fillRect(x + w / 2 - 4.8, baseY + 2.4, 2.2, 2.8);
+      g.beginPath();
+      g.moveTo(x - w / 2 - 3.2, baseY + 0.6);
+      g.quadraticCurveTo(x - w / 2 - 1.5, baseY - 2.6, x - w / 2 + 1.6, baseY - 3.4);
+      g.lineTo(x + w / 2 - 1.6, baseY - 3.4);
+      g.quadraticCurveTo(x + w / 2 + 1.5, baseY - 2.6, x + w / 2 + 3.2, baseY + 0.6);
+      g.quadraticCurveTo(x, baseY - 1.2, x - w / 2 - 3.2, baseY + 0.6);
+      g.closePath();
+      g.fillStyle = "#4d6a56";
+      g.fill();
+      g.strokeStyle = "rgba(43,64,50,.5)";
+      g.lineWidth = 0.5;
+      g.stroke();
+    }
+    // 顶层匾额
+    g.fillStyle = "#3f5145";
+    g.fillRect(x - 6, y - 37, 12, 3.4);
+    iconLabel(g, "镇海楼", x, y + 32, 10);
+  }
+
+  function drawCathedral(g, x, y) {
+    // 石室圣心大教堂：哥特式双尖塔 + 玫瑰窗 + 尖拱门窗
+    shadowEllipse(g, x, y, 30, 8, 0.13);
+    g.fillStyle = "#d3c7ab";
+    g.fillRect(x - 17, y - 20, 34, 23);
+    g.strokeStyle = "rgba(94,82,60,.45)";
+    g.lineWidth = 0.7;
+    g.strokeRect(x - 17, y - 20, 34, 23);
+    // 玫瑰窗
+    g.beginPath(); g.arc(x, y - 11, 4.6, 0, Math.PI * 2);
+    g.fillStyle = "#8d7393"; g.fill();
+    g.strokeStyle = "rgba(70,58,74,.6)"; g.lineWidth = 0.6; g.stroke();
+    g.strokeStyle = "rgba(238,229,209,.5)";
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      g.beginPath();
+      g.moveTo(x, y - 11);
+      g.lineTo(x + Math.cos(a) * 4.2, y - 11 + Math.sin(a) * 4.2);
+      g.stroke();
+    }
+    // 尖拱门
+    g.fillStyle = "#7c6a50";
+    g.beginPath();
+    g.arc(x, y + 1, 2.6, Math.PI, 0);
+    g.lineTo(x + 2.6, y + 3);
+    g.lineTo(x - 2.6, y + 3);
+    g.closePath(); g.fill();
+    // 双尖塔
+    [-14, 14].forEach(dx => {
+      g.fillStyle = "#cabd9e";
+      g.fillRect(x + dx - 5, y - 40, 10, 41);
+      g.strokeStyle = "rgba(94,82,60,.4)";
+      g.lineWidth = 0.6;
+      g.strokeRect(x + dx - 5, y - 40, 10, 41);
+      g.fillStyle = "#6d5a72";
+      g.fillRect(x + dx - 1.6, y - 33, 3.2, 7);
+      g.fillRect(x + dx - 1.2, y - 22, 2.4, 5);
+      g.beginPath();
+      g.moveTo(x + dx - 5.6, y - 40);
+      g.lineTo(x + dx, y - 53);
+      g.lineTo(x + dx + 5.6, y - 40);
+      g.closePath();
+      g.fillStyle = "#5e5566";
+      g.fill();
+      g.strokeStyle = "rgba(52,46,58,.5)";
+      g.lineWidth = 0.5;
+      g.stroke();
+      g.strokeStyle = "#403a46";
+      g.lineWidth = 0.7;
+      g.beginPath(); g.moveTo(x + dx, y - 53); g.lineTo(x + dx, y - 58); g.stroke();
+      g.beginPath(); g.moveTo(x + dx - 2, y - 56); g.lineTo(x + dx + 2, y - 56); g.stroke();
+    });
+    iconLabel(g, "石室圣心大教堂", x, y + 30, 10);
+  }
+
+  function drawCustoms(g, x, y) {
+    // 粤海关大钟楼：白色门廊主体 + 钟面 + 女儿墙小顶
+    shadowEllipse(g, x, y, 26, 7, 0.12);
+    g.fillStyle = "#e2d4b6";
+    g.fillRect(x - 15, y - 24, 30, 29);
+    g.strokeStyle = "rgba(99,86,63,.4)";
+    g.lineWidth = 0.6;
+    g.strokeRect(x - 15, y - 24, 30, 29);
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = "rgba(191,177,146,.95)";
+      g.fillRect(x - 12 + i * 8, y - 15, 2.2, 17);
+    }
+    g.fillStyle = "#d5c5a4";
+    g.fillRect(x - 7.5, y - 41, 15, 17);
+    g.strokeStyle = "rgba(99,86,63,.45)";
+    g.strokeRect(x - 7.5, y - 41, 15, 17);
+    g.beginPath(); g.arc(x, y - 34.6, 4, 0, Math.PI * 2);
+    g.fillStyle = "#f7f0dc"; g.fill();
+    g.strokeStyle = "#5d5445"; g.lineWidth = 0.8; g.stroke();
+    g.beginPath(); g.moveTo(x, y - 34.6); g.lineTo(x, y - 37.4); g.lineTo(x + 1.8, y - 33.8); g.stroke();
+    g.fillStyle = "#b8a983";
+    g.fillRect(x - 9, y - 44, 18, 3.6);
+    g.beginPath();
+    g.moveTo(x - 6.4, y - 44);
+    g.lineTo(x, y - 49.6);
+    g.lineTo(x + 6.4, y - 44);
+    g.closePath();
+    g.fillStyle = "#c6b791"; g.fill();
+    g.strokeStyle = "rgba(99,86,63,.4)";
+    g.lineWidth = 0.5; g.stroke();
+    iconLabel(g, "粤海关大钟楼", x, y + 26, 10);
+  }
+
+  function drawHaixinsha(g, x, y) {
+    // 海心沙亚运公园：船形看台 + 两片帆船顶棚
+    shadowEllipse(g, x, y, 34, 8, 0.1);
+    g.beginPath();
+    g.moveTo(x - 32, y + 2);
+    g.quadraticCurveTo(x - 14, y + 12, x + 4, y + 8);
+    g.quadraticCurveTo(x + 22, y + 12, x + 31, y - 1);
+    g.lineTo(x + 26, y - 7);
+    g.quadraticCurveTo(x + 6, y - 3, x - 26, y - 5);
+    g.closePath();
+    g.fillStyle = "rgba(219,208,186,.92)";
+    g.fill();
+    g.strokeStyle = "rgba(96,85,64,.42)";
+    g.lineWidth = 0.6;
+    g.stroke();
+    g.strokeStyle = "rgba(120,106,80,.4)";
+    g.lineWidth = 0.5;
+    for (let i = 0; i < 3; i++) {
+      g.beginPath();
+      g.moveTo(x - 24 + i * 2, y - 1 + i * 2.4);
+      g.quadraticCurveTo(x, y + 3 + i * 2.2, x + 22 - i * 2, y - 0.6 + i * 2.4);
+      g.stroke();
+    }
+    g.fillStyle = "rgba(236,228,208,.9)";
+    [[-18, -4, -8, -22, 2, -6], [4, -5, 12, -20, 20, -3]].forEach(s => {
+      g.beginPath();
+      g.moveTo(x + s[0], y + s[1]);
+      g.quadraticCurveTo(x + (s[0] + s[2]) / 2 + 2, y + s[3] - 2, x + s[4], y + s[5]);
+      g.lineTo(x + s[0] + 3, y + s[1] + 1);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = "rgba(118,128,112,.5)";
+      g.lineWidth = 0.5;
+      g.stroke();
+    });
+    iconLabel(g, "海心沙", x, y + 24, 10);
+  }
+
+  function drawOpera(g, x, y) {
+    // 广州大剧院：圆润双砾体量 + 玻璃幕缝 + 屋面反光
+    shadowEllipse(g, x, y, 30, 8, 0.1);
+    g.beginPath();
+    g.moveTo(x - 28, y + 1);
+    g.bezierCurveTo(x - 26, y - 16, x - 8, y - 21, x + 2, y - 8);
+    g.bezierCurveTo(x + 6, y - 3, x + 2, y + 2, x - 28, y + 1);
+    g.closePath();
+    g.fillStyle = "rgba(206,196,174,.94)";
+    g.fill();
+    g.strokeStyle = "rgba(96,85,64,.42)";
+    g.lineWidth = 0.7;
+    g.stroke();
+    g.strokeStyle = "rgba(126,134,122,.45)";
+    g.lineWidth = 0.5;
+    for (let i = 0; i < 3; i++) {
+      g.beginPath();
+      g.moveTo(x - 22 + i * 4, y + 0.6);
+      g.quadraticCurveTo(x - 16 + i * 4, y - 12 + i * 1.4, x - 8 + i * 3, y - 14 + i * 1.6);
+      g.stroke();
+    }
+    g.beginPath();
+    g.moveTo(x + 1, y + 2);
+    g.bezierCurveTo(x + 6, y - 12, x + 22, y - 17, x + 28, y - 3);
+    g.bezierCurveTo(x + 24, y + 4, x + 8, y + 6, x + 1, y + 2);
+    g.closePath();
+    g.fillStyle = "rgba(213,203,180,.92)";
+    g.fill();
+    g.strokeStyle = "rgba(96,85,64,.4)";
+    g.lineWidth = 0.6;
+    g.stroke();
+    g.strokeStyle = "rgba(246,241,226,.5)";
+    g.lineWidth = 0.6;
+    g.beginPath();
+    g.moveTo(x - 20, y - 6);
+    g.quadraticCurveTo(x - 12, y - 16, x - 4, y - 12);
+    g.stroke();
+    iconLabel(g, "广州大剧院", x, y + 24, 10);
   }
 
   // ---------------------------------------------------------
@@ -1939,7 +2321,8 @@
     // landmark labels
     D.LANDMARKS.forEach(lm => {
       if (!lm.name) return;
-      if (lm.draw === "village" || lm.draw === "plaza" || lm.draw === "tower" || lm.draw === "expo" || lm.draw === "gate" || lm.draw === "mountain" || lm.draw === "arch" || lm.draw === "ancestral" || lm.draw === "fiveRams" || lm.draw === "hall" || lm.draw === "arcade" || lm.draw === "shamian" || lm.draw === "cbd" || lm.draw === "stadium" || lm.draw === "station") return;
+      const ownLabel = ["village", "plaza", "tower", "expo", "gate", "mountain", "arch", "ancestral", "fiveRams", "hall", "arcade", "shamian", "cbd", "stadium", "station", "zhenhai", "cathedral", "customs", "haixinsha", "opera"];
+      if (ownLabel.includes(lm.draw)) return;
       iconLabel(g, lm.name, lm.x, lm.y + (lm.labelY || 30), 10);
     });
 
@@ -2787,6 +3170,12 @@
     add(2428, 1460, 280, 39, "expo");
     add(1349, 1571, 102, 25, "zhongda-gate");
     add(1494, 204, 34, 38, "baiyun-pavilion");
+    // 新增大图地标的实体底座（2D 图面与寻路一体）
+    add(928, 432, 34, 40, "zhenhai");
+    add(957, 947, 36, 58, "sacred-heart");
+    add(786, 1040, 26, 50, "customs");
+    add(1818, 920, 60, 32, "haixinsha-seat");
+    add(1892, 918, 54, 26, "opera");
     // Gate pillars, so the arches themselves remain walkable underneath.
     add(1378, 1560, 7, 26, "zhongda-pillar-l");
     add(1416, 1560, 7, 26, "zhongda-pillar-r");
