@@ -27,7 +27,7 @@
   const UI_REFERENCE_ZOOM = 1.16;
   const JOB_PAY_MULTIPLIER = 0.75;
   const PLAYER_SPRITE_HEIGHT = 41.5;
-  const START_POS = { x: 526, y: 582 };
+  const START_POS = { x: 1070, y: 715 }; // 广州站前广场（新真实地图投影）
 
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -5754,7 +5754,7 @@
       g.fillText(d.name, p.x, p.y);
     });
     g.font = '400 7px "Helvetica Neue",sans-serif';
-    const riverPoint = toLocal(1650, 1230);
+    const riverPoint = toLocal(1650, 1327);
     g.fillStyle = "rgba(55,84,77,.3)";
     g.fillText("珠 江  PEARL RIVER", riverPoint.x + 82, riverPoint.y);
     g.restore();
@@ -6959,20 +6959,20 @@
   function beginDelivery(job) {
     if (!state) return;
     const stopsPool = [
-      { x: 1205, y: 902, label: "北京路 168 号" },
-      { x: 1918, y: 938, label: "花城广场 · 写字楼" },
-      { x: 1398, y: 1532, label: "中山大学 · 南门" },
-      { x: 1774, y: 1410, label: "广州塔 · 西广场" },
-      { x: 1618, y: 860, label: "石牌村 · 巷口" },
-      { x: 1060, y: 570, label: "越秀公园 · 东门" },
-      { x: 1260, y: 1462, label: "同福路 · 骑楼" },
-      { x: 2110, y: 760, label: "天河体育中心" }
+      { x: 1194, y: 1197, label: "北京路 168 号" },
+      { x: 2020, y: 1231, label: "花城广场 · 写字楼" },
+      { x: 1661, y: 1549, label: "中山大学 · 南门" },
+      { x: 2044, y: 1429, label: "广州塔 · 西广场" },
+      { x: 2214, y: 1005, label: "石牌村 · 巷口" },
+      { x: 1126, y: 876, label: "越秀公园 · 东门" },
+      { x: 1109, y: 1418, label: "同福路 · 骑楼" },
+      { x: 2077, y: 905, label: "天河体育中心" }
     ];
     const pool = shuffleArray(stopsPool.slice());
     const chosen = [];
     // Keep the route from becoming a straight line: at least one from each bank.
-    const north = pool.filter(p => p.y < 1180).slice(0, 2);
-    const south = pool.filter(p => p.y > 1180).slice(0, 1);
+    const north = pool.filter(p => p.y < 1300).slice(0, 2);
+    const south = pool.filter(p => p.y > 1300).slice(0, 1);
     chosen.push(...north, ...south);
     if (chosen.length < 3) chosen.push(...pool.slice(0, 3 - chosen.length));
     const stops = chosen.slice(0, 3).map((s, i) => {
