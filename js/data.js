@@ -148,8 +148,66 @@
   // 因此 BRIDGES 的装配移到 ROADS 定义之后（原始桥位 GEO_WATER.BRIDGES 保留在 geo-water.js）。
 
   // ---------------------------------------------------------
-  // 道路（真实主干道/次干道折线；w 为真实路宽米 × 0.14955 世界单位）
+  // 数据层水域探测（供接入巷道/道路接线在水域前止步）
+  // 与 world.js isWater 同口径：主河道 + 分汊航道（扣掉江心洲），另加公园湖圆。
+  // 不含桥面（数据层不需要：桥面只影响通行，不影响"这条线是否跨水"）。
   // ---------------------------------------------------------
+  const WATER_LINES = [{ center: RIVER.center, widths: RIVER.widths }]
+    .concat(RIVER.channels.map(ch => ({ center: ch.center, widths: ch.widths })));
+  function pointInRing(x, y, pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i][0], yi = pts[i][1];
+      const xj = pts[j][0], yj = pts[j][1];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function onIslandData(x, y) {
+    return RIVER.islands.some(isl => pointInRing(x, y, isl.pts));
+  }
+  function inWaterData(x, y) {
+    if (onIslandData(x, y)) return false;
+    for (const line of WATER_LINES) {
+      for (let i = 0; i < line.center.length - 1; i++) {
+        const a = line.center[i], b = line.center[i + 1];
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const l2 = dx * dx + dy * dy || 1;
+        let t = ((x - a[0]) * dx + (y - a[1]) * dy) / l2;
+        t = Math.max(0, Math.min(1, t));
+        const half = (line.widths[i] + (line.widths[i + 1] - line.widths[i]) * t) / 2;
+        if (Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)) <= half) return true;
+      }
+    }
+    return false;
+  }
+  // 公园湖圆（PARKS 在文件后段才装配，这里先留可填充的引用：
+  // 道路接线/巷道在装配过程中就要做「不穿湖」判断）。
+  let LAKE_CIRCLES = [];
+  function inLakeData(x, y) {
+    for (const lk of LAKE_CIRCLES) {
+      const dx = (x - lk.x) / lk.rx, dy = (y - lk.y) / lk.ry;
+      if (dx * dx + dy * dy <= 1) return true;
+    }
+    return false;
+  }
+  // 线段是否跨水（每 2 世界单位采样；端点在水里也算）
+  function segmentCrossesWaterData(ax, ay, bx, by) {
+    const len = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(1, Math.ceil(len / 2));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+      if (inWaterData(x, y) || inLakeData(x, y)) return true;
+    }
+    return false;
+  }
+  // 提前投影公园湖圆：PARKS 在文件后段才装配，但道路接线/接入巷道在装配过程中
+  // 就要判断"这条线会不会穿湖"，所以先用 GEO.PARKS[].lakes（真实经纬度）铺一份。
+  LAKE_CIRCLES = (GEO.PARKS || []).reduce((list, p) => list.concat((p.lakes || []).map(lk => {
+    const c = projectPoint(lk.lat, lk.lng);
+    return { name: lk.name, x: c.x, y: c.y, rx: round1(lk.rx * UPM), ry: round1(lk.ry * UPM) };
+  })), []);
   const ROADS = GEO.ROADS.map(r => ({
     id: r.id,
     name: r.name,
@@ -192,6 +250,76 @@
     if (!road) return;
     const last = road.pts[road.pts.length - 1];
     if (last[1] > 1347) last[1] = 1347.0; // 沙基涌水带北缘约 y=1350
+  })();
+
+  // ---------------------------------------------------------
+  // W6 路网连通：geo.js 的 38 条路是真实走向的近似折线，很多真实路口在数据上
+  // 差 5–100 单位，导致 13 个连通域 / 55 个断头端点（审计 W6）。
+  // 这里按「真实路口 + 短接线」把主城区路网接成单连通，不新增路条、不改路名：
+  //   1) 白云大道南端 → 广园中路（真实白云山南门路口，约 100 单位缺段）；
+  //   2) 工业大道北端 → 滨江西路（经宝岗大道走廊，约 270 单位缺段）；
+  //   3) 其余端点与最近道路距离 ≤60 单位的，补一条短接线（不跨江/不穿湖）。
+  // 接线只往现有折线两端加点，ROADS 仍是 38 条，2015–17 真实路名/走向不变。
+  // ---------------------------------------------------------
+  function nearestPointOnRoads(x, y, onlyIds) {
+    let best = null;
+    ROADS.forEach(road => {
+      if (onlyIds && onlyIds.indexOf(road.id) < 0) return;
+      const pts = road.pts;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const l2 = dx * dx + dy * dy || 1;
+        let t = ((x - a[0]) * dx + (y - a[1]) * dy) / l2;
+        t = Math.max(0, Math.min(1, t));
+        const px = a[0] + dx * t, py = a[1] + dy * t;
+        const d = Math.hypot(x - px, y - py);
+        if (!best || d < best.d) best = { d, x: round1(px), y: round1(py), roadId: road.id, roadName: road.name };
+      }
+    });
+    return best;
+  }
+  (function connectRoadNetwork() {
+    const MAX_GAP = 60;
+    // 显式接线（真实路口缺段太长，自动阈值兜不住）：在 anchor 附近找目标路上的接入点
+    const explicit = [
+      { id: "baiyun", end: "tail", only: ["guangyuan"], anchor: [1560, 640], max: 240 }, // 白云大道南 → 广园中路
+      { id: "gongye", end: "head", only: ["binjiang"], anchor: [1010, 1400], max: 420 }  // 工业大道北 → 滨江西路
+    ];
+    explicit.forEach(spec => {
+      const road = ROADS.find(r => r.id === spec.id);
+      if (!road || road.pts.length < 2) return;
+      const isHead = spec.end === "head";
+      const ep = isHead ? road.pts[0] : road.pts[road.pts.length - 1];
+      const near = nearestPointOnRoads(spec.anchor[0], spec.anchor[1], spec.only);
+      if (!near || near.d > spec.max || near.d < 3) return;
+      if (segmentCrossesWaterData(ep[0], ep[1], near.x, near.y)) return;
+      appendRoadEnd(road, isHead, [[near.x, near.y]]);
+    });
+    // 通用短接线：最多 2 轮，把 ≤60 单位的端点缺口逐轮接上
+    for (let pass = 0; pass < 2; pass++) {
+      let changed = 0;
+      ROADS.forEach(road => {
+        if (!road.pts || road.pts.length < 2) return;
+        [["head", road.pts[0]], ["tail", road.pts[road.pts.length - 1]]].forEach(([end, ep]) => {
+          let near = null;
+          ROADS.forEach(r2 => {
+            if (r2.id === road.id) return;
+            const n = nearestPointOnRoads(ep[0], ep[1], [r2.id]);
+            if (n && (!near || n.d < near.d)) near = n;
+          });
+          if (!near || near.d > MAX_GAP || near.d < 3) return;
+          if (segmentCrossesWaterData(ep[0], ep[1], near.x, near.y)) return;
+          appendRoadEnd(road, end === "head", [[near.x, near.y]]);
+          changed++;
+        });
+      });
+      if (!changed) break;
+    }
+    function appendRoadEnd(road, atHead, ptsToAdd) {
+      if (atHead) road.pts = ptsToAdd.concat(road.pts);
+      else road.pts = road.pts.concat(ptsToAdd);
+    }
   })();
 
   const BRIDGES = (function buildAlignedBridges() {
@@ -343,8 +471,35 @@
     });
   })();
 
-  // 自动巷道由文件末尾 buildAccessLanes() 生成（保留旧逻辑），初始为空
+  // 自动巷道由文件末尾 buildAccessLanes() 生成（W5 起限长/避水），初始为空
   const MINOR_LANES = [];
+
+  // ---------------------------------------------------------
+  // W4 海心沙人行桥：海心沙是江心岛（2010 年建成的海心沙桥连接二沙岛东端），
+  // 旧数据里没有这条人行连接，导航网格把它切成孤岛（买票到海心沙后 findPath
+  // 恒为 null、出站落点漂到北岸）。这里从两岛多边形取最近的一对岸点，
+  // 加一条 10 单位宽的人行桥（deck:true：world.js 把它当作「水面上的桥面」，
+  // isWater 返回 false，碰撞走廊与导航网格随之贯通）。
+  // ---------------------------------------------------------
+  (function addHaixinshaFootbridge() {
+    const ersha = RIVER.islands.find(i => i.id === "ersha");
+    const haixinsha = RIVER.islands.find(i => i.id === "haixinsha");
+    if (!ersha || !haixinsha) return;
+    let best = null;
+    ersha.pts.forEach(a => {
+      haixinsha.pts.forEach(b => {
+        const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!best || d < best.d) best = { d, a, b };
+      });
+    });
+    if (!best || best.d > 80) return;
+    MINOR_LANES.push({
+      w: 10,
+      deck: true,
+      name: "海心沙人行桥",
+      pts: [[round1(best.a[0]), round1(best.a[1])], [round1(best.b[0]), round1(best.b[1])]]
+    });
+  })();
 
   // ---------------------------------------------------------
   // 公园 / 湖泊 / 校园（GEO.PARKS 椭圆，rx/ry 米 × 0.14955）
@@ -361,7 +516,7 @@
   };
   const PARKS = GEO.PARKS.map(p => {
     const c = projectPoint(p.lat, p.lng);
-    return {
+    const out = {
       id: PARK_ID_ALIAS[p.id] || p.id,
       name: p.name,
       type: p.type,
@@ -370,6 +525,21 @@
       rx: round1(p.rx * UPM),
       ry: round1(p.ry * UPM)
     };
+    // W3：水域公园的「湖」显式列出（真实中心 + 真实半径米），world.js 的 2D 绘制 /
+    // isWater / 3D 水面统一读这里；无 lakes 的公园不产生水面（不再用整块公园椭圆当湖）。
+    if (Array.isArray(p.lakes) && p.lakes.length) {
+      out.lakes = p.lakes.map(lk => {
+        const lc = projectPoint(lk.lat, lk.lng);
+        return {
+          name: lk.name || p.name,
+          x: lc.x,
+          y: lc.y,
+          rx: round1(lk.rx * UPM),
+          ry: round1(lk.ry * UPM)
+        };
+      });
+    }
+    return out;
   });
 
   // ---------------------------------------------------------
@@ -440,7 +610,7 @@
       text: "钟楼上的绿瓦被晨光擦亮。你随着人潮走出站台，听见广播用普通话和粤语各说了一遍：请看好随身物品。"
     },
     {
-      id: "d_liuhua", name: "流花湖的早晨", place: "荔湾 · 流花湖公园", ...anchored("liuhua-lake", 60, 40), r: 135,
+      id: "d_liuhua", name: "流花湖的早晨", place: "荔湾 · 流花湖公园", ...anchored("liuhua-lake", -195, -33), r: 135,
       text: "阿公阿婆在湖边打太极，收音机里放着粤剧。城市还没完全醒来，水面先替它呼吸。"
     },
     {
@@ -699,7 +869,7 @@
     { id: "clinic", name: "西关中医诊所", short: "诊所", icon: "医", kind: "shop", shopId: "clinic", ...anchored("zhongshan7", -40, 60), tone: "green" },
     { id: "final_stall", name: "文明路 · 招租档口", short: "招租", icon: "租", kind: "final", ...anchored("wenming", 40, 20), tone: "red" },
     // ---- 新增交互点：更密的休息/招工/街头设施 ----
-    { id: "bench_liuhua", name: "流花湖畔长椅", short: "长椅", icon: "歇", kind: "rest", ...anchored("liuhua-lake", 80, 60), tone: "green" },
+    { id: "bench_liuhua", name: "流花湖畔长椅", short: "长椅", icon: "歇", kind: "rest", ...anchored("liuhua-lake", 325, -33), tone: "green" },
     { id: "bench_huacheng", name: "花城广场长椅", short: "长椅", icon: "歇", kind: "rest", ...anchored("huacheng", 120, -30), tone: "green" },
     { id: "bench_zhongda", name: "中大草坪长椅", short: "长椅", icon: "歇", kind: "rest", ...anchored("zhongda", 40, 120), tone: "green" },
     { id: "bench_baiyun", name: "白云山亭长椅", short: "长椅", icon: "歇", kind: "rest", ...anchored("baiyun", -80, 220), tone: "green" },
@@ -767,11 +937,15 @@
   });
 
   // ---------------------------------------------------------
-  // 道路接入：为每个站点/交互点自动生成到最近道路的接入巷道，
-  // 保证"道路规划符合实际建筑和站点"。巷道并入 MINOR_LANES，
-  // 碰撞走廊同步清除，使每个 POI 都有路可达。
-  // （逻辑沿用旧版，仅道路/POI 坐标改为真实投影结果）
+  // 道路接入：给 POI/站点拉「到最近道路」的接入巷道。
+  // W5 修复（审计：131 条、总长 77.6 km、最长 553 单位、6 条跨江）：
+  //   · 长度上限 MAX_ACCESS_LANE_LEN=60 世界单位（≈400 m），超限不再拉长巷，
+  //     交由 world.js 的 walkable 装配把该 POI 回退到最近路侧（W12）；
+  //   · 跨水/跨湖的巷道直接丢弃（江对岸的"最近路"不是可接入的路）；
+  //   · 只保留「最近一条」接入，不再做第二遍强制拉线。
+  // 建筑避让由 world.js 在生成楼体 collider 后用 pruneAccessLanes() 复核。
   // ---------------------------------------------------------
+  const MAX_ACCESS_LANE_LEN = 60;
   (function buildAccessLanes() {
     const segs = [];
     ROADS.forEach(r => {
@@ -803,47 +977,10 @@
       seen.add(p.id);
       const n = nearest(p.x, p.y);
       if (!n) return;
-      if (n.d - n.half > 2) MINOR_LANES.push({ w: 6, pts: [[p.x, p.y], [n.px, n.py]] });
-    });
-    // 第二遍：仍离所有道路走廊 >6 的 POI，强制补垂直接入巷道
-    function corridorDist(x, y) {
-      let bd = Infinity;
-      const all = segs.concat(MINOR_LANES.map(l => {
-        const out = [];
-        for (let i = 0; i < l.pts.length - 1; i++) out.push({ ax: l.pts[i][0], ay: l.pts[i][1], bx: l.pts[i + 1][0], by: l.pts[i + 1][1], half: l.w / 2 });
-        return out;
-      }).flat());
-      let bs = null;
-      for (const s of all) {
-        const dx = s.bx - s.ax, dy = s.by - s.ay; const l2 = dx * dx + dy * dy || 1;
-        let t = ((x - s.ax) * dx + (y - s.ay) * dy) / l2; t = Math.max(0, Math.min(1, t));
-        const d = Math.hypot(x - (s.ax + dx * t), y - (s.ay + dy * t)) - s.half;
-        if (d < bd) { bd = d; bs = s; }
-      }
-      return bd;
-    }
-    const roadSegs = [];
-    ROADS.forEach(r => {
-      const half = (r.w * (r.major ? 0.82 : 0.9)) / 2;
-      for (let i = 0; i < r.pts.length - 1; i++)
-        roadSegs.push({ ax: r.pts[i][0], ay: r.pts[i][1], bx: r.pts[i + 1][0], by: r.pts[i + 1][1], half });
-    });
-    function nearestRoad(x, y) {
-      let best = null, bd = Infinity;
-      for (const s of roadSegs) {
-        const dx = s.bx - s.ax, dy = s.by - s.ay; const l2 = dx * dx + dy * dy || 1;
-        let t = ((x - s.ax) * dx + (y - s.ay) * dy) / l2; t = Math.max(0, Math.min(1, t));
-        const px = s.ax + dx * t, py = s.ay + dy * t;
-        const d = Math.hypot(x - px, y - py);
-        if (d < bd) { bd = d; best = { px, py }; }
-      }
-      return best;
-    }
-    POIS.forEach(p => {
-      if (corridorDist(p.x, p.y) > 6) {
-        const n = nearestRoad(p.x, p.y);
-        if (n) MINOR_LANES.push({ w: 6, pts: [[p.x, p.y], [n.px, n.py]] });
-      }
+      if (n.d - n.half <= 2) return;                    // 已贴着道路走廊
+      if (n.d > MAX_ACCESS_LANE_LEN) return;            // 超限：交给 W12 walkable 装配回退
+      if (segmentCrossesWaterData(p.x, p.y, n.px, n.py)) return; // 不跨江/湖接入
+      MINOR_LANES.push({ w: 6, pts: [[p.x, p.y], [n.px, n.py]] });
     });
   })();
 

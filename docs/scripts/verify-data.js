@@ -239,11 +239,12 @@ function main() {
   check("A08", "A", "地标 footprint = 真实米 ×0.14955（与投影真实比例一致）", fpMax < 0.1,
     `maxErr=${fpMax.toFixed(3)} @${fpWorst}；注：spec §1 写 0.19，实际投影比例为 0.1495（见报告 §已知偏差）`);
 
-  // A09 地标不应落在水面（允许：海心沙=江心岛；海珠桥=桥心；沙面北侧沙基涌未建模为已知折衷）
+  // A09 地标不应落在水面（允许：海心沙=江心岛；海珠桥=桥心；沙面北侧沙基涌未建模为已知折衷；
+  // W3 之后「湖」类地标=公园湖本身，落在自己湖面上是设计）
   const waterAllowed = new Set(["haixinsha", "haizhu-bridge"]);
-  const lmWet = D.LANDMARKS.filter(l => !waterAllowed.has(l.id) && M.isWater(l.x, l.y))
+  const lmWet = D.LANDMARKS.filter(l => !waterAllowed.has(l.id) && l.draw !== "lake" && M.isWater(l.x, l.y))
     .map(l => `${l.id}(${num(l.x)},${num(l.y)})`);
-  check("A09", "A", "地标（除海心沙/桥）不落在水面", lmWet.length === 0,
+  check("A09", "A", "地标（除海心沙/桥/公园湖本身）不落在水面", lmWet.length === 0,
     lmWet.length ? "落在水中的地标: " + lmWet.join(", ") : "全部在岸上");
 
   // =========================================================

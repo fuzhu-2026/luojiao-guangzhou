@@ -39,14 +39,14 @@
     { id: "shangxiajiu", name: "上下九 · 骑楼街", lat: 23.1175, lng: 113.2405, draw: "arcade", labelY: 0, footprint: { w: 200, h: 20 } },
     { id: "yongqing", name: "永庆坊", lat: 23.1160, lng: 113.2385, draw: "alley", labelY: 0, footprint: { w: 120, h: 80 } },
     { id: "beijing-road", name: "北京路", lat: 23.1210, lng: 113.2665, draw: "arch", labelY: 0, footprint: { w: 24, h: 60 } },
-    { id: "shamian", name: "沙面岛", lat: 23.1080, lng: 113.2425, draw: "shamian", labelY: 0, footprint: { w: 260, h: 60 } },
+    { id: "shamian", name: "沙面岛", lat: 23.1094, lng: 113.2418, draw: "shamian", labelY: 0, footprint: { w: 260, h: 60 } },
     { id: "cbd", name: "珠江新城", lat: 23.1170, lng: 113.3230, draw: "cbd", labelY: 0, footprint: { w: 260, h: 80 } },
     { id: "tianhe-stadium", name: "天河体育中心", lat: 23.1385, lng: 113.3245, draw: "stadium", labelY: 0, footprint: { w: 300, h: 200 } },
     { id: "shipai", name: "石牌村", lat: 23.1335, lng: 113.3345, draw: "village", labelY: 0, footprint: { w: 260, h: 160 } },
     { id: "huacheng", name: "花城广场", lat: 23.1185, lng: 113.3225, draw: "plaza", labelY: 0, footprint: { w: 200, h: 140 } },
     { id: "canton-tower", name: "广州塔", lat: 23.1068, lng: 113.3245, draw: "tower", labelY: 0, footprint: { w: 40, h: 40 } },
     { id: "pazhou", name: "琶洲 · 广交会展馆", lat: 23.1020, lng: 113.3690, draw: "expo", labelY: 0, footprint: { w: 300, h: 120 } },
-    { id: "zhongda", name: "中山大学北门", lat: 23.1050, lng: 113.2985, draw: "gate", labelY: 0, footprint: { w: 100, h: 30 } },
+    { id: "zhongda", name: "中山大学北门", lat: 23.0985, lng: 113.2985, draw: "gate", labelY: 0, footprint: { w: 100, h: 30 } },
     { id: "baiyun", name: "白云山", lat: 23.1780, lng: 113.2960, draw: "mountain", labelY: 0, footprint: null },
     { id: "zhenhai", name: "镇海楼", lat: 23.1465, lng: 113.2635, draw: "zhenhai", labelY: 0, footprint: { w: 30, h: 40 } },
     { id: "sacred-heart", name: "石室圣心大教堂", lat: 23.1165, lng: 113.2595, draw: "cathedral", labelY: 0, footprint: { w: 40, h: 60 } },
@@ -207,19 +207,36 @@
 
   // ---------------------------------------------------------
   // 公园/湖泊/校园（椭圆：真实中心 + rx/ry 米）
+  // W13：椭圆按真实公园面积收缩（越秀公园 0.86 km²、二沙岛岛长 1.24 km，
+  //       原椭圆把公园/岛放大到 3.6×/2×，可走区域虚高）。
+  // W3 ：带水的公园用 lakes 显式列湖（中心 + rx/ry 米），world.js 的 2D 绘制 /
+  //       isWater / 3D 水面统一读这份数据，长椅/POI 也据此避开湖面。
   // ---------------------------------------------------------
   const PARKS = [
-    { id: "yuexiu", name: "越秀公园", type: "park", lat: 23.1420, lng: 113.2600, rx: 1100, ry: 900 },
-    { id: "liuhua", name: "流花湖公园", type: "lake", lat: 23.1365, lng: 113.2505, rx: 700, ry: 500 },
-    { id: "liwan", name: "荔湾湖公园", type: "lake", lat: 23.1160, lng: 113.2330, rx: 500, ry: 400 },
+    { id: "yuexiu", name: "越秀公园", type: "park", lat: 23.1420, lng: 113.2600, rx: 560, ry: 490, lakes: [
+      // 北秀湖 / 东秀湖 / 南秀湖（越秀公园内三湖，2015-17 形状与现今一致）
+      { name: "北秀湖", lat: 23.1455, lng: 113.2600, rx: 170, ry: 115 },
+      { name: "东秀湖", lat: 23.1420, lng: 113.2653, rx: 125, ry: 95 },
+      { name: "南秀湖", lat: 23.1388, lng: 113.2638, rx: 90, ry: 70 }
+    ] },
+    { id: "liuhua", name: "流花湖公园", type: "lake", lat: 23.1365, lng: 113.2505, rx: 700, ry: 500, lakes: [
+      { name: "流花湖", lat: 23.1368, lng: 113.2512, rx: 200, ry: 140 }
+    ] },
+    { id: "liwan", name: "荔湾湖公园", type: "lake", lat: 23.1160, lng: 113.2330, rx: 500, ry: 400, lakes: [
+      { name: "荔湾湖", lat: 23.1178, lng: 113.2318, rx: 190, ry: 130 }
+    ] },
     { id: "renmin", name: "人民公园", type: "park", lat: 23.1285, lng: 113.2640, rx: 220, ry: 260 },
     { id: "tianhegongyuan", name: "天河公园", type: "park", lat: 23.1270, lng: 113.3420, rx: 600, ry: 500 },
     { id: "zhujianggongyuan", name: "珠江公园", type: "park", lat: 23.1180, lng: 113.3390, rx: 500, ry: 400 },
-    { id: "haizhuhu", name: "海珠湖", type: "lake", lat: 23.0885, lng: 113.3170, rx: 700, ry: 600 },
-    { id: "dongsonghu", name: "东山湖公园", type: "lake", lat: 23.1200, lng: 113.2900, rx: 350, ry: 300 },
+    { id: "haizhuhu", name: "海珠湖", type: "lake", lat: 23.0885, lng: 113.3170, rx: 700, ry: 600, lakes: [
+      { name: "海珠湖", lat: 23.0838, lng: 113.3182, rx: 430, ry: 330 }
+    ] },
+    { id: "dongsonghu", name: "东山湖公园", type: "lake", lat: 23.1200, lng: 113.2900, rx: 350, ry: 300, lakes: [
+      { name: "东山湖", lat: 23.1195, lng: 113.2892, rx: 155, ry: 115 }
+    ] },
     { id: "xiaogang", name: "晓港公园", type: "park", lat: 23.0955, lng: 113.2760, rx: 350, ry: 300 },
     { id: "lieshi", name: "烈士陵园", type: "park", lat: 23.1270, lng: 113.2870, rx: 300, ry: 260 },
-    { id: "ersha", name: "二沙岛", type: "park", lat: 23.1130, lng: 113.3020, rx: 1300, ry: 400 },
+    { id: "ersha", name: "二沙岛", type: "park", lat: 23.1130, lng: 113.3020, rx: 620, ry: 150 },
     { id: "shamianpark", name: "沙面公园", type: "park", lat: 23.1082, lng: 113.2418, rx: 460, ry: 200 },
     { id: "baiyunshan", name: "白云山", type: "mountain", lat: 23.1700, lng: 113.2950, rx: 3000, ry: 2200 },
     { id: "zhongda-campus", name: "中山大学", type: "campus", lat: 23.0980, lng: 113.2960, rx: 900, ry: 700 },

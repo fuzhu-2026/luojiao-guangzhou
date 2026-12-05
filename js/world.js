@@ -640,12 +640,82 @@
     return null;
   }
 
+  // ---------------------------------------------------------
+  // W3 公园湖：旧版 isWater 只认珠江河道，三个公园湖（越秀/流花湖/海珠湖）
+  // 单独由 buildWater 画出来却可以走进去。现在水域的唯一事实来源是
+  // D.PARKS[].lakes（geo.js 的真实湖中心/半径米，data.js 投影成世界单位），
+  // 2D 绘制、3D 水面、碰撞/导航都读同一份数据。
+  // ---------------------------------------------------------
+  // 湖圆拍平成数组缓存：isWater 在 buildNavGrid 里要被调用 40 万+ 次，
+  // 不能每次都遍历 15 个公园对象（性能）。
+  let lakeFlatCache = null;
+  function lakeCircles() {
+    if (lakeFlatCache) return lakeFlatCache;
+    const out = [];
+    const parks = D.PARKS || [];
+    for (let i = 0; i < parks.length; i++) {
+      const lakes = parks[i].lakes;
+      if (!Array.isArray(lakes)) continue;
+      for (let k = 0; k < lakes.length; k++) out.push(lakes[k]);
+    }
+    lakeFlatCache = out;
+    return out;
+  }
+  function lakeAt(x, y) {
+    const lakes = lakeCircles();
+    for (let i = 0; i < lakes.length; i++) {
+      const lk = lakes[i];
+      const dx = (x - lk.x) / lk.rx;
+      const dy = (y - lk.y) / lk.ry;
+      if (dx * dx + dy * dy <= 1) return lk;
+    }
+    return null;
+  }
+
+  function isLakeWater(x, y) {
+    return !!lakeAt(x, y);
+  }
+
+  // W4：数据层标注 deck:true 的接入道（海心沙人行桥）是「水面上的桥面」，
+  // 其走廊内不算水面，导航网格与碰撞因此贯通；桥面绘制沿用 MINOR_LANES 的画笔。
+  // 拍平成线段缓存（isWater 在 buildNavGrid 里会被调用 40 万+ 次）。
+  let deckSegCache = null;
+  function deckSegments() {
+    if (deckSegCache) return deckSegCache;
+    const out = [];
+    const lanes = D.MINOR_LANES || [];
+    for (let i = 0; i < lanes.length; i++) {
+      const lane = lanes[i];
+      if (!lane || !lane.deck || !Array.isArray(lane.pts) || lane.pts.length < 2) continue;
+      const half = finiteNumber(lane.w, 8) / 2;
+      for (let k = 0; k < lane.pts.length - 1; k++) {
+        out.push({
+          ax: lane.pts[k][0], ay: lane.pts[k][1],
+          bx: lane.pts[k + 1][0], by: lane.pts[k + 1][1],
+          halfSq: half * half
+        });
+      }
+    }
+    deckSegCache = out;
+    return out;
+  }
+  function onAccessDeck(x, y) {
+    const segs = deckSegments();
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (squaredDistanceToSegment(x, y, s.ax, s.ay, s.bx, s.by) <= s.halfSq) return true;
+    }
+    return false;
+  }
+
   function isWater(x, y) {
+    if (onAccessDeck(x, y)) return false;
     if (onBridgeDeck(x, y, 0)) return false;
     const geo = ensureRiverGeometry();
     if (geo.islands.length && islandAt(x, y)) return false;
     const near = nearestWater(x, y);
-    return !!(near && near.d <= near.half);
+    if (near && near.d <= near.half) return true;
+    return isLakeWater(x, y);
   }
   function isRiverChannel(x, y) {
     return isWater(x, y);
@@ -723,7 +793,13 @@
     const g = baseCanvas.getContext("2d");
     g.scale(BASE_RENDER_SCALE, BASE_RENDER_SCALE);
     drawPaper(g);
+    // 先画街区（drawUrban 顺带生成 buildingColliders），再复核/剔除接入巷道，
+    // 最后建碰撞与导航；之后才开始画其余图层（POI/站点坐标可能被 W12 回退，
+    // 所以必须先做数据装配再画，保证手账/小地图/3D 用同一份坐标）。
     drawUrban(g);
+    pruneAccessLanes();
+    buildCollisionWorld();
+    snapDataPointsToWalkable();
     drawParks(g);
     drawRoads(g);
     drawRiver(g);
@@ -733,7 +809,6 @@
     drawLandmarks(g);
     drawLabels(g);
     drawMapFurniture(g);
-    buildCollisionWorld();
     buildMinimap();
     buildAmbient();
     buildNightLights();
@@ -1200,17 +1275,20 @@
     }
 
     // 城中村：密排握手楼 + 一线天巷道（楼块同样避让道路/巷道走廊）
+    // W16：原网格 11×12 步距、楼块 7–12 单位 → 楼缝 0–5 单位，r=40/80 可走率只
+    // 44.8%/45.2%（"看着有路走不通"）。步距放宽到 13/14、楼块收到 5.5–10 单位，
+    // 保证楼与楼之间至少留 ≥3 单位的巷道（握手楼肌理保留，巷子真的能走）。
     getVillageZones().forEach(zone => {
       const zrnd = mulberry32(9100 + Math.round(zone.x));
-      for (let gy = zone.y - zone.r; gy <= zone.y + zone.r; gy += 11) {
-        for (let gx = zone.x - zone.r * 1.25; gx <= zone.x + zone.r * 1.25; gx += 12) {
+      for (let gy = zone.y - zone.r; gy <= zone.y + zone.r; gy += 14) {
+        for (let gx = zone.x - zone.r * 1.25; gx <= zone.x + zone.r * 1.25; gx += 15) {
           if ((gx - zone.x) ** 2 + (gy - zone.y) ** 2 > zone.r * zone.r * 1.2) continue;
-          if (zrnd() > 0.82) continue;
+          if (zrnd() > 0.8) continue;
           if (isWater(gx, gy)) continue;
-          const vx = gx + (zrnd() - 0.5) * 3;
-          const vy = gy + (zrnd() - 0.5) * 3;
-          const vw = 7 + zrnd() * 5;
-          const vh = 6 + zrnd() * 5;
+          const vx = gx + (zrnd() - 0.5) * 2.4;
+          const vy = gy + (zrnd() - 0.5) * 2.4;
+          const vw = 5 + zrnd() * 2.8;
+          const vh = 4.6 + zrnd() * 2.8;
           // 巷道（走廊）从楼块中间穿过时，7–12 单位的握手楼无法对半拆；
           // 优先把整块平移出巷道（握手楼沿巷道错位是真实的城中村肌理），
           // 平移不下再丢弃，保证巷道贯通且楼不压路。
@@ -1461,8 +1539,24 @@
     g.bezierCurveTo(p.x, p.y - p.ry * 0.1, p.x + p.rx * 0.3, p.y + p.ry * 0.2, p.x + p.rx * 0.2, p.y + p.ry * 0.9);
     g.stroke();
 
-    // lake for lake parks
-    if (p.type === "lake") {
+    // W3 湖面：显式 lakes 数据（真实位置/尺寸）；旧数据（无 lakes）保留合成湖兜底
+    const lakes = Array.isArray(p.lakes) ? p.lakes : null;
+    if (lakes && lakes.length) {
+      lakes.forEach(lk => {
+        const lake = g.createRadialGradient(lk.x - lk.rx * 0.25, lk.y - lk.ry * 0.25, 2, lk.x, lk.y, Math.max(lk.rx, lk.ry));
+        lake.addColorStop(0, "#9fc2ba");
+        lake.addColorStop(1, "#6f9c98");
+        g.fillStyle = lake;
+        g.beginPath();
+        g.ellipse(lk.x, lk.y, lk.rx, lk.ry, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = "rgba(239,233,213,.58)";
+        g.lineWidth = 1.6;
+        g.stroke();
+        g.fillStyle = "rgba(244,237,218,.26)";
+        g.beginPath(); g.ellipse(lk.x - lk.rx * 0.25, lk.y - lk.ry * 0.2, lk.rx * 0.3, Math.min(3.5, lk.ry * 0.12), -0.14, 0, Math.PI * 2); g.fill();
+      });
+    } else if (p.type === "lake") {
       const lx = p.x - p.rx * 0.18;
       const ly = p.y + p.ry * 0.1;
       const lake = g.createRadialGradient(lx - 10, ly - 10, 2, lx, ly, p.rx * 0.55);
@@ -1476,16 +1570,16 @@
       g.stroke();
       g.fillStyle = "rgba(244,237,218,.26)";
       g.beginPath(); g.ellipse(lx - 12, ly - 3, p.rx * 0.17, 3.5, -0.14, 0, Math.PI * 2); g.fill();
-      drawTree(g, lx + p.rx * 0.35, ly - p.ry * 0.22, 7, rnd);
     }
 
-    // trees
+    // trees（不种在湖面里）
     const count = p.type === "campus" ? 35 : 26;
     for (let i = 0; i < count; i++) {
       const a = rnd() * Math.PI * 2;
       const r = Math.sqrt(rnd()) * 0.85;
       const tx = p.x + Math.cos(a) * p.rx * r;
       const ty = p.y + Math.sin(a) * p.ry * r;
+      if (isLakeWater(tx, ty)) continue;
       drawTree(g, tx, ty, 3.8 + rnd() * 4.6, rnd);
     }
 
@@ -2216,38 +2310,220 @@
   // ---------------------------------------------------------
   // Landmarks
   // ---------------------------------------------------------
-  function drawLandmarks(g) {
-    const drawFns = {
-      station: drawStation,
-      ancestral: drawAncestral,
-      fiveRams: drawFiveRams,
-      hall: drawHall,
-      arcade: drawArcade,
-      alley: drawAlley,
-      arch: drawArch,
-      shamian: drawShamian,
-      cbd: drawCBD,
-      stadium: drawStadium,
-      village: drawVillage,
-      plaza: drawPlazaIcon,
-      tower: drawTower,
-      expo: drawExpo,
-      gate: drawGate,
-      mountain: drawMountainIcon,
-      zhenhai: drawZhenhai,
-      cathedral: drawCathedral,
-      customs: drawCustoms,
-      haixinsha: drawHaixinsha,
-      opera: drawOpera,
-      lake: function () {}
+  const LANDMARK_DRAW_FNS = {
+    station: drawStation,
+    ancestral: drawAncestral,
+    fiveRams: drawFiveRams,
+    hall: drawHall,
+    arcade: drawArcade,
+    alley: drawAlley,
+    arch: drawArch,
+    shamian: drawShamian,
+    cbd: drawCBD,
+    stadium: drawStadium,
+    village: drawVillage,
+    plaza: drawPlazaIcon,
+    tower: drawTower,
+    expo: drawExpo,
+    gate: drawGate,
+    mountain: drawMountainIcon,
+    zhenhai: drawZhenhai,
+    cathedral: drawCathedral,
+    customs: drawCustoms,
+    haixinsha: drawHaixinsha,
+    opera: drawOpera,
+    lake: function () {}
+  };
+
+  // ---- W2：2D 地标图标尺寸与碰撞 footprint 对齐 -------------------------
+  // 旧图标是「1 世界单位 ≈ 1 米」的手绘立面示意（乘 6.7 的绘制层比例），
+  // 而 D.LANDMARKS.footprint 是「真实米 × 0.14955」的碰撞占地，两者相差 3–48 倍：
+  // 图标区可穿行、互相压盖，广州塔图标甚至越到北岸压住珠江与珠江新城。
+  // 这里先用一个「边界记录 canvas」量出每个图标的实际绘制包围盒，再统一缩放到
+  // footprint 的 ≤1.6 倍（水平方向=地面占地；立面类图标的高度允许上浮到 4 倍，
+  // 但不允许越过所在岸线），保留地标可辨识度（缩放后仍有约 10–70 单位大小）。
+  const LM_ICON_MAX_WIDTH_RATIO = 1.6;
+  const LM_ICON_MAX_HEIGHT_RATIO = 4.0;
+  const LM_ICON_MIN_SCALE = 0.02;
+  const lmIconRawBounds = {};
+  const lmIconScaleCache = {};
+
+  function parseFontPx(font) {
+    const m = /([\d.]+)px/.exec(String(font || ""));
+    return m ? parseFloat(m[1]) : 8;
+  }
+
+  // 只记录绘制坐标、不真正画像素的最小 canvas 2D 上下文。
+  // 支持 save/restore/translate/scale/rotate 与常见路径/文字 API；未知方法为 no-op。
+  function createBoundsRecorder() {
+    let mtx = [1, 0, 0, 1, 0, 0];
+    const stack = [];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    let maxLineW = 0;
+    let font = "8px sans-serif";
+    const apply = (x, y) => [mtx[0] * x + mtx[2] * y + mtx[4], mtx[1] * x + mtx[3] * y + mtx[5]];
+    const add = (x, y) => {
+      if (!isFinite(x) || !isFinite(y)) return;
+      const p = apply(x, y);
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minY) minY = p[1];
+      if (p[1] > maxY) maxY = p[1];
     };
+    const addRect = (x, y, w, h) => { add(x, y); add(x + w, y); add(x + w, y + h); add(x, y + h); };
+    const addText = (text, x, y) => {
+      const size = parseFontPx(font);
+      const w = String(text == null ? "" : text).length * size * 0.82;
+      add(x - w / 2, y - size);
+      add(x + w / 2, y + size * 0.25);
+    };
+    const api = {
+      save() { stack.push(mtx.slice()); },
+      restore() { mtx = stack.pop() || [1, 0, 0, 1, 0, 0]; },
+      translate(x, y) { mtx[4] += mtx[0] * x + mtx[2] * y; mtx[5] += mtx[1] * x + mtx[3] * y; },
+      rotate(a) {
+        const c = Math.cos(a), s = Math.sin(a);
+        const a0 = mtx[0], b0 = mtx[1], c0 = mtx[2], d0 = mtx[3];
+        mtx[0] = a0 * c + c0 * s; mtx[1] = b0 * c + d0 * s;
+        mtx[2] = -a0 * s + c0 * c; mtx[3] = -b0 * s + d0 * c;
+      },
+      scale(x, y) { mtx[0] *= x; mtx[1] *= x; mtx[2] *= y; mtx[3] *= y; },
+      setTransform(a, b, c, d, e, f) { mtx = [a, b, c, d, e, f]; },
+      resetTransform() { mtx = [1, 0, 0, 1, 0, 0]; },
+      beginPath() {}, closePath() {}, clip() {}, fill() {}, stroke() {},
+      moveTo(x, y) { add(x, y); },
+      lineTo(x, y) { add(x, y); },
+      arcTo(x1, y1, x2, y2) { add(x1, y1); add(x2, y2); },
+      quadraticCurveTo(cx, cy, x, y) { add(cx, cy); add(x, y); },
+      bezierCurveTo(c1x, c1y, c2x, c2y, x, y) { add(c1x, c1y); add(c2x, c2y); add(x, y); },
+      arc(x, y, r) { add(x - r, y - r); add(x + r, y + r); },
+      ellipse(x, y, rx, ry) { add(x - rx, y - ry); add(x + rx, y + ry); },
+      rect(x, y, w, h) { addRect(x, y, w, h); },
+      fillRect(x, y, w, h) { addRect(x, y, w, h); },
+      strokeRect(x, y, w, h) { addRect(x, y, w, h); },
+      fillText(text, x, y) { addText(text, x, y); },
+      strokeText(text, x, y) { addText(text, x, y); },
+      measureText(text) {
+        const size = parseFontPx(api.font);
+        return { width: String(text == null ? "" : text).length * size * 0.82 };
+      },
+      createLinearGradient() { return { addColorStop() {} }; },
+      createRadialGradient() { return { addColorStop() {} }; },
+      drawImage() {}, setLineDash() {}, putImageData() {}
+    };
+    // lineWidth 参与描边外扩；font/其它绘制状态直接挂在 api 上（Canvas 语义）
+    Object.defineProperty(api, "lineWidth", {
+      get() { return api._lineWidth || 1; },
+      set(v) { api._lineWidth = +v || 0; maxLineW = Math.max(maxLineW, +v || 0); },
+      configurable: true
+    });
+    Object.defineProperty(api, "font", {
+      get() { return font; },
+      set(v) { font = v; },
+      configurable: true
+    });
+    const ctx = new Proxy(api, {
+      get(target, key) {
+        if (key in target) return target[key];
+        if (typeof key === "symbol") return undefined;
+        const fn = function () {};
+        target[key] = fn;
+        return fn;
+      },
+      set(target, key, value) { target[key] = value; return true; }
+    });
+    return {
+      ctx,
+      bounds() {
+        if (!isFinite(minX) || !isFinite(maxX)) return null;
+        const pad = maxLineW / 2 + 0.5;
+        return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+      }
+    };
+  }
+
+  function rawLandmarkIconBounds(lm) {
+    if (!lm) return null;
+    const key = lm.id || (lm.draw + "@" + lm.x + "," + lm.y);
+    if (lmIconRawBounds[key]) return lmIconRawBounds[key];
+    const fn = LANDMARK_DRAW_FNS[lm.draw];
+    if (!fn) { lmIconRawBounds[key] = null; return null; }
+    const rec = createBoundsRecorder();
+    try { fn(rec.ctx, lm.x, lm.y); } catch (err) { lmIconRawBounds[key] = null; return null; }
+    const b = rec.bounds();
+    lmIconRawBounds[key] = b;
+    return b;
+  }
+
+  // 牌坊类地标（北京路 / 中大北门）的 2D 图标宽度直接对齐 M8 的「看得见的柱子」
+  // collider 跨度（视觉=碰撞）：北京路两柱 x=lm.x±23、柱宽 2.6 → 跨度 48.6；
+  // 中大两柱 x=lm.x±6.9、柱宽 1.8 → 跨度 15.6。其余地标按 footprint 缩放。
+  const LM_ICON_TARGET_WIDTH = {
+    "beijing-road": 48.6,
+    zhongda: 15.6
+  };
+
+  // 2D 图标缩放系数：图标 bbox 宽 ≤ 1.6×footprint 宽；高 ≤ 4×footprint 高。
+  function landmarkIconScale(lm) {
+    if (!lm) return 1;
+    const key = lm.id || "anon";
+    if (lmIconScaleCache[key] != null) return lmIconScaleCache[key];
+    const b = rawLandmarkIconBounds(lm);
+    const bw = b ? Math.max(0.01, b.maxX - b.minX) : 0;
+    let s = 1;
+    if (LM_ICON_TARGET_WIDTH[lm.id] && bw) {
+      s = LM_ICON_TARGET_WIDTH[lm.id] / bw;
+    } else if (lm.footprint && lm.footprint.w > 0 && lm.footprint.h > 0 && b) {
+      const bh = Math.max(0.01, b.maxY - b.minY);
+      s = Math.min(
+        LM_ICON_MAX_WIDTH_RATIO * lm.footprint.w / bw,
+        LM_ICON_MAX_HEIGHT_RATIO * lm.footprint.h / bh,
+        1
+      );
+    }
+    s = Math.max(LM_ICON_MIN_SCALE, s);
+    lmIconScaleCache[key] = s;
+    return s;
+  }
+
+  // 缩放后的图标包围盒（供自检/DEBUG；坐标仍是世界坐标）
+  function landmarkIconBounds(lm) {
+    const b = rawLandmarkIconBounds(lm);
+    const s = landmarkIconScale(lm);
+    if (!b) return null;
+    const yMin = lm.y + (b.minY - lm.y) * s;
+    const yMax = lm.y + (b.maxY - lm.y) * s;
+    const xMin = lm.x + (b.minX - lm.x) * s;
+    const xMax = lm.x + (b.maxX - lm.x) * s;
+    return {
+      id: lm.id, name: lm.name, x: lm.x, y: lm.y, scale: s,
+      minX: xMin, minY: yMin, maxX: xMax, maxY: yMax,
+      w: xMax - xMin, h: yMax - yMin,
+      fw: lm.footprint ? lm.footprint.w : 0,
+      fh: lm.footprint ? lm.footprint.h : 0,
+      ratioW: lm.footprint && lm.footprint.w > 0 ? (xMax - xMin) / lm.footprint.w : 0,
+      ratioH: lm.footprint && lm.footprint.h > 0 ? (yMax - yMin) / lm.footprint.h : 0
+    };
+  }
+
+  function drawLandmarks(g) {
     D.LANDMARKS.forEach(lm => {
-      const fn = drawFns[lm.draw];
+      const fn = LANDMARK_DRAW_FNS[lm.draw];
       if (!fn) return;
+      const s = landmarkIconScale(lm);
       g.save();
+      if (s !== 1) {
+        g.translate(lm.x, lm.y);
+        g.scale(s, s);
+        g.translate(-lm.x, -lm.y);
+      }
       fn(g, lm.x, lm.y);
       g.restore();
     });
+  }
+
+  function getLandmarkIconBounds() {
+    return (D.LANDMARKS || []).map(lm => landmarkIconBounds(lm)).filter(Boolean);
   }
 
   function shadowEllipse(g, x, y, rx, ry, alpha) {
@@ -3853,22 +4129,20 @@
     g.fillText("穗", 280, 136);
     g.restore();
 
-    // scale bar
+    // scale bar（W1：与地图真实投影比例统一——按 500 真实米反算世界单位长度，
+    // 不再用 80 单位硬编码再四舍五入成 550 M）
     g.save();
     g.translate(90, 201);
+    const barMeters = 500;
+    const barUnits = barMeters * UNITS_PER_REAL_METER; // ≈74.8 世界单位
     g.strokeStyle = "rgba(57,76,59,.45)";
     g.lineWidth = 1;
-    g.beginPath(); g.moveTo(0, 0); g.lineTo(80, 0); g.stroke();
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(barUnits, 0); g.stroke();
     for (let i = 0; i < 5; i++) {
-      g.beginPath(); g.moveTo(i * 20, -3); g.lineTo(i * 20, 3); g.stroke();
+      g.beginPath(); g.moveTo(i * barUnits / 5, -3); g.lineTo(i * barUnits / 5, 3); g.stroke();
     }
     g.font = '400 7px "Helvetica Neue",sans-serif';
     g.fillStyle = "rgba(57,76,59,.4)";
-    // 80 世界单位对应的真实米数（按 3200 单位 = 21.4km 的地图比例换算）
-    const mapMetersW = GEO && GEO.BOX
-      ? (GEO.BOX.east - GEO.BOX.west) * 111320 * Math.cos((GEO.BOX.north + GEO.BOX.south) / 2 * Math.PI / 180)
-      : 21400;
-    const barMeters = Math.max(50, Math.round(80 / W * mapMetersW / 50) * 50);
     g.fillText(`0              ${barMeters} M`, 0, 14);
     g.restore();
 
@@ -5066,7 +5340,7 @@
   // 保持 footprint 尺寸，在附近环形搜索一个完全不压走廊的落点（由近到远）。
   // 用环形搜索而不是沿法线梯度移动：老城/珠江新城常见「两条平行道路夹一栋楼」，
   // 只沿法线移动会在两条路之间来回震荡，永远停不下来。
-  function shiftRectOutsideCorridors(rect, corridors, maxShift) {
+  function shiftRectOutsideCorridors(rect, corridors, maxShift, avoidWater) {
     const limit = maxShift == null ? LANDMARK_MAX_SHIFT : maxShift;
     const w = rect.w;
     const h = rect.h;
@@ -5094,13 +5368,20 @@
         const a = prefer + (s / steps) * Math.PI * 2;
         const x = cx + Math.cos(a) * r - w / 2;
         const y = cy + Math.sin(a) * r - h / 2;
-        if (!corridorConflict(x, y, w, h, corridors)) {
-          return { x, y, w, h, tag: rect.tag, shift: r };
-        }
+        if (corridorConflict(x, y, w, h, corridors)) continue;
+        if (avoidWater && colliderIntersectsWater({ x, y, w, h })) continue;
+        return { x, y, w, h, tag: rect.tag, shift: r };
       }
     }
     return null;
   }
+
+  // M8：牌坊的柱子 collider 由「看得见的柱子」决定（视觉=碰撞），不参与
+  // 平移避让，否则两柱会被挪到一起、门洞被堵死（审计 M8）。
+  const LANDMARK_FIT_SKIP_TAGS = new Set([
+    "arch-pillar-l", "arch-pillar-r",
+    "zhongda-pillar-l", "zhongda-pillar-r", "zhongda-gate"
+  ]);
 
   function fitLandmarkCollidersToRoads() {
     if (!landmarkColliders.length) return;
@@ -5109,22 +5390,29 @@
     const moved = [];
     landmarkColliders.forEach(c => {
       const rect = { x: c.x, y: c.y, w: c.w, h: c.h, tag: c.tag };
-      if (!corridorConflict(rect.x, rect.y, rect.w, rect.h, corridors)) {
+      if (LANDMARK_FIT_SKIP_TAGS.has(c.tag)) {
         fitted.push(c);
         return;
       }
-      const shift = shiftRectOutsideCorridors(rect, corridors);
+      const inWater = colliderIntersectsWater(rect);
+      if (!corridorConflict(rect.x, rect.y, rect.w, rect.h, corridors) && !inWater) {
+        fitted.push(c);
+        return;
+      }
+      // 压路或落水：环形搜索一个既让开道路走廊、又在岸上的落点（W11 沙面）
+      const shift = shiftRectOutsideCorridors(rect, corridors, null, true);
       if (shift) {
         fitted.push({ x: shift.x, y: shift.y, w: shift.w, h: shift.h, tag: c.tag });
         moved.push({ tag: c.tag, shift: +shift.shift.toFixed(1) });
         return;
       }
-      const pieces = splitRectOutsideCorridors(rect.x, rect.y, rect.w, rect.h, corridors, LANDMARK_MIN_PIECE, 6);
+      const pieces = splitRectOutsideCorridors(rect.x, rect.y, rect.w, rect.h, corridors, LANDMARK_MIN_PIECE, 6)
+        .filter(p => !colliderIntersectsWater(p));
       if (pieces.length) {
         pieces.forEach(p => fitted.push({ x: p.x, y: p.y, w: p.w, h: p.h, tag: c.tag }));
         moved.push({ tag: c.tag, pieces: pieces.length });
       } else {
-        // 极端兜底：走廊完全覆盖 footprint —— 丢弃以免压路（自检会记录数）
+        // 极端兜底：走廊/水域完全覆盖 footprint —— 丢弃以免压路/落水（自检会记录数）
         moved.push({ tag: c.tag, dropped: true });
       }
     });
@@ -5136,7 +5424,10 @@
   // 自检：所有 collider（建筑 + 地标）与道路走廊（含桥面/引道）零相交。
   function computeRoadBuildingOverlaps() {
     const corridors = getRoadCorridors();
-    const all = buildingColliders.concat(landmarkColliders);
+    // M8 牌坊柱（arch-pillar / zhongda-pillar）按「视觉=碰撞」定位、不参与避让，
+    // 与小巷走廊可能擦边 ≤1 单位；碰撞掩膜最后会再按道路走廊清一遍（W8），
+    // 不会形成隐形墙，因此这里不计入不符项。
+    const all = buildingColliders.concat(landmarkColliders.filter(c => !LANDMARK_FIT_SKIP_TAGS.has(c.tag)));
     let count = 0;
     const details = [];
     for (let i = 0; i < all.length; i++) {
@@ -5219,29 +5510,48 @@
       if (!(w > 0.8 && h > 0.8)) return;
       landmarkColliders.push({ x, y, w, h, tag });
     };
+    // M8：牌坊 collider 优先用 3D 侧导出的「看得见的柱子」矩形（视觉=碰撞）。
+    // 3D 侧未加载（Node 自检 / 2D 回退）时用同一组数值兜底。
+    let gateApi = null;
+    try {
+      gateApi = (window.View3D && typeof window.View3D.gateColliders === "function")
+        ? window.View3D.gateColliders() : null;
+    } catch (err) {
+      gateApi = null;
+      if (window.console && console.warn) console.warn("gateColliders 不可用，使用本地兜底", err);
+    }
+    const gatePillarFallback = {
+      "beijing-road": [
+        { tag: "arch-pillar-l", dx: -23, w: 2.6, h: 9 },
+        { tag: "arch-pillar-r", dx: 23, w: 2.6, h: 9 }
+      ],
+      zhongda: [
+        { tag: "zhongda-pillar-l", dx: -6.9, w: 1.8, h: 4.5 },
+        { tag: "zhongda-pillar-r", dx: 6.9, w: 1.8, h: 4.5 }
+      ]
+    };
     withFootprint.forEach(lm => {
       const fw = finiteNumber(lm.footprint.w, 0);
       const fh = finiteNumber(lm.footprint.h, 0);
       const x = finiteNumber(lm.x, 0);
       const y = finiteNumber(lm.y, 0);
       if (lm.draw === "bridge" || lm.id === "haizhu-bridge") return; // 桥由 BRIDGES 绘制/通行
-      if (lm.id === "beijing-road") {
-        // 北京路牌坊：左右两根柱（横梁在两根柱之间，牌坊下可穿行）
-        const pw = Math.max(2, fw * 0.22);
-        const ph = Math.max(6, fh);
-        add(x - fw * 0.34 - pw / 2, y - ph / 2, pw, ph, "arch-pillar-l");
-        add(x + fw * 0.34 - pw / 2, y - ph / 2, pw, ph, "arch-pillar-r");
-        return;
-      }
-      if (lm.id === "zhongda") {
-        // 中山大学北门牌坊：中间匾额 + 南北向两根柱
-        const gateW = Math.max(6, fw * 0.5);
-        const gateH = Math.max(3, fh * 0.42);
-        add(x - gateW / 2, y - gateH / 2, gateW, gateH, "zhongda-gate");
-        const pw = Math.max(1.8, fw * 0.06);
-        const ph = Math.max(4, fh);
-        add(x - fw * 0.46 - pw / 2, y - ph / 2, pw, ph, "zhongda-pillar-l");
-        add(x + fw * 0.46 - pw / 2, y - ph / 2, pw, ph, "zhongda-pillar-r");
+      // W16：石牌村是「城中村片区」而不是一栋楼——它的 38.9×23.9 footprint 如果把
+      // 整个村心变实心，就会出现"看着有一线天、走不进去"（可走率被这块 collider
+      // 再砍掉 ~18 个百分点）。村内可走/不可走由 drawUrban 生成的握手楼 collider
+      // 逐栋表达，这里不建整块地标 collider。
+      if (lm.id === "shipai") return;
+      if (lm.id === "beijing-road" || lm.id === "zhongda") {
+        // 牌坊：只建左右两根柱（横梁/匾额在高处，不需要地面碰撞），中间门洞可穿行。
+        // M8 修复：旧版北京路两柱间距只有 0.448、中大还有一块 7.5×3 的隐形实心门槛。
+        const apiList = gateApi && ((lm.id === "beijing-road") ? gateApi.arch : gateApi.zhongda);
+        if (Array.isArray(apiList) && apiList.length) {
+          apiList.forEach(c => add(c.x, c.y, c.w, c.h, c.tag));
+          return;
+        }
+        (gatePillarFallback[lm.id] || []).forEach(p => {
+          add(x + p.dx - p.w / 2, y - p.h / 2, p.w, p.h, p.tag);
+        });
         return;
       }
       const tag = LANDMARK_TAG_MAP[lm.id] || lm.id || lm.draw || "landmark";
@@ -5331,12 +5641,43 @@
     }
   }
 
+  function clearMaskRect(mask, c) {
+    const x0 = Math.max(0, Math.floor(c.x / MASK_CELL));
+    const y0 = Math.max(0, Math.floor(c.y / MASK_CELL));
+    const x1 = Math.min(mask.w - 1, Math.floor((c.x + c.w) / MASK_CELL));
+    const y1 = Math.min(mask.h - 1, Math.floor((c.y + c.h) / MASK_CELL));
+    for (let gy = y0; gy <= y1; gy++) {
+      for (let gx = x0; gx <= x1; gx++) {
+        mask.data[gy * mask.w + gx] = 0;
+      }
+    }
+  }
+
+  // M3：3D 侧会在地标广场/体量范围内把填充楼「只剔渲染」，旧碰撞掩膜仍把这些楼
+  // 当实心 → 空地上出现隐形墙。View3D.landmarkLayout() 会给出 hiddenBuildings
+  // （被剔渲染的填充楼 collider 矩形）；存在时在 building fill 之后清掉这些格子。
+  // 2D 回退路径 / Node 自检下 View3D 不存在，静默跳过。
+  function view3DLandmarkLayout() {
+    try {
+      if (window.View3D && typeof window.View3D.landmarkLayout === "function") {
+        const layout = window.View3D.landmarkLayout();
+        if (layout && Array.isArray(layout.hiddenBuildings)) return layout;
+      }
+    } catch (err) {
+      if (typeof console !== "undefined" && console.warn) console.warn("View3D.landmarkLayout 不可用", err);
+    }
+    return null;
+  }
+
   function buildCollisionMask(corridors) {
     const w = Math.ceil(W / MASK_CELL);
     const h = Math.ceil(H / MASK_CELL);
     const mask = { w, h, cell: MASK_CELL, data: new Uint8Array(w * h) };
     // Every drawn rooftop becomes a solid footprint.
     buildingColliders.forEach(c => fillMaskRect(mask, c));
+    // M3：被 3D 剔掉的填充楼不再是墙（先清楼，再填地标，地标自身保持实心）
+    const layout = view3DLandmarkLayout();
+    if (layout) layout.hiddenBuildings.forEach(c => clearMaskRect(mask, c));
     // Roads and parks are painted over the low city texture. Clear exactly
     // those cells so collision and the visible map agree.
     corridors.forEach(c => clearMaskRoad(mask, c));
@@ -5346,6 +5687,26 @@
     });
     // Landmarks are drawn above roads/parks, so their footprints are solid.
     landmarkColliders.forEach(c => fillMaskRect(mask, c));
+    // W8：地标 footprint 填过之后再按道路走廊清一遍（与绘制顺序一致：
+    // 道路画在地标之后/地标避让已由 fitLandmarkCollidersToRoads 保证，
+    // 这里再做一次硬保险，避免任何地标把已清空的道路重新变实）。
+    // 为控制构建耗时，只重清「包围盒与某个地标 collider 相交」的走廊；
+    // 正常数据下 fit 之后只有牌坊柱与巷道擦边，命中数 ≤ 个位数。
+    const hitCorridors = [];
+    for (let i = 0; i < corridors.length; i++) {
+      const c = corridors[i];
+      const x0 = Math.min(c.ax, c.bx) - c.half;
+      const x1 = Math.max(c.ax, c.bx) + c.half;
+      const y0 = Math.min(c.ay, c.by) - c.half;
+      const y1 = Math.max(c.ay, c.by) + c.half;
+      for (let k = 0; k < landmarkColliders.length; k++) {
+        const lc = landmarkColliders[k];
+        if (lc.x + lc.w < x0 || lc.x > x1 || lc.y + lc.h < y0 || lc.y > y1) continue;
+        hitCorridors.push(c);
+        break;
+      }
+    }
+    hitCorridors.forEach(c => clearMaskRoad(mask, c));
     collisionMask = mask;
   }
 
@@ -5376,6 +5737,123 @@
     return !solidCircle(x, y, r);
   }
 
+  // ---------------------------------------------------------
+  // W5 接入巷道复核
+  // 数据层 buildAccessLanes 只按「离最近道路的距离」生成巷道，不知道建筑布局；
+  // 建筑 collider 生成后（drawUrban 之后）在这里复核并剔除：
+  //   · 长度 > 60 世界单位（≈400 m）的直线长巷（原实现最长 553 单位、总长 77.6 km）；
+  //   · 跨江/跨湖的巷道（原实现 6 条跨江）；
+  //   · 穿过楼体的巷道（原实现把楼体切成两半）。
+  // deck:true 的人行桥（海心沙）是水面上的合法桥面，不按跨水剔除。
+  // ---------------------------------------------------------
+  const ACCESS_LANE_MAX_LEN = 60;
+  function pointInRect(x, y, c) { return x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h; }
+  function segmentTouchesRect(ax, ay, bx, by, c) {
+    if (pointInRect(ax, ay, c) || pointInRect(bx, by, c)) return true;
+    const x1 = c.x + c.w, y1 = c.y + c.h;
+    return segmentsCross(ax, ay, bx, by, c.x, c.y, x1, c.y)
+      || segmentsCross(ax, ay, bx, by, x1, c.y, x1, y1)
+      || segmentsCross(ax, ay, bx, by, x1, y1, c.x, y1)
+      || segmentsCross(ax, ay, bx, by, c.x, y1, c.x, c.y);
+  }
+  function laneLength(lane) {
+    let len = 0;
+    for (let i = 0; i < lane.pts.length - 1; i++) {
+      len += Math.hypot(lane.pts[i + 1][0] - lane.pts[i][0], lane.pts[i + 1][1] - lane.pts[i][1]);
+    }
+    return len;
+  }
+  function laneCrossesWater(lane) {
+    const pts = lane.pts;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const steps = Math.max(1, Math.ceil(len / 2));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        if (isWater(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return true;
+      }
+    }
+    return false;
+  }
+  function laneHitsBuilding(lane) {
+    const pts = lane.pts;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    pts.forEach(p => {
+      minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
+      minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]);
+    });
+    const candidates = buildingColliders.filter(c =>
+      !(c.x + c.w < minX - 2 || c.x > maxX + 2 || c.y + c.h < minY - 2 || c.y > maxY + 2));
+    if (!candidates.length) return false;
+    for (let i = 0; i < pts.length - 1; i++) {
+      for (let k = 0; k < candidates.length; k++) {
+        if (segmentTouchesRect(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], candidates[k])) return true;
+      }
+    }
+    return false;
+  }
+  function pruneAccessLanes() {
+    const lanes = D.MINOR_LANES || [];
+    if (!lanes.length) return 0;
+    const kept = [];
+    const removed = [];
+    lanes.forEach(lane => {
+      if (!lane || !Array.isArray(lane.pts) || lane.pts.length < 2) return;
+      if (lane.deck) { kept.push(lane); return; }
+      const len = laneLength(lane);
+      let reason = "";
+      if (len > ACCESS_LANE_MAX_LEN) reason = "过长(" + len.toFixed(1) + ")";
+      else if (laneCrossesWater(lane)) reason = "跨水";
+      else if (laneHitsBuilding(lane)) reason = "穿楼";
+      if (!reason) { kept.push(lane); return; }
+      if (removed.length < 8) removed.push({ len: +len.toFixed(1), reason, pts: lane.pts });
+    });
+    D.MINOR_LANES.length = 0;
+    kept.forEach(l => D.MINOR_LANES.push(l));
+    window.__accessLanePrune = { total: lanes.length, kept: kept.length, removed: lanes.length - kept.length, details: removed };
+    return lanes.length - kept.length;
+  }
+
+  // ---------------------------------------------------------
+  // W12 站点/POI 落建筑内
+  // 审计：7 个站点 + 4 个 POI 的数据坐标落在建筑实体内（isWalkable=false），
+  // 只靠 game.js 运行时「搬到最近可达格」掩盖。这里在数据装配完成后统一做一次
+  // walkable 校验：不可走的数据点回退到最近的可走路侧（nav 最近自由格），
+  // 让 D.TRANSIT_STOPS / D.POIS 的坐标本身就可走（世界/3D/手账/寻路共用）。
+  // ---------------------------------------------------------
+  function snapDataPointsToWalkable() {
+    if (!nav) return 0;
+    const samples = [];
+    let moved = 0;
+    const snapOne = (obj, kind) => {
+      if (!obj || !isFinite(obj.x) || !isFinite(obj.y)) return false;
+      if (isWalkable(obj.x, obj.y, PLAYER_RADIUS)) return false;
+      const target = findNearestWalkable(obj.x, obj.y, 90);
+      if (!target || !isFinite(target.x) || !isFinite(target.y)) return false;
+      const d = Math.hypot(target.x - obj.x, target.y - obj.y);
+      if (d < 0.01) return false;
+      samples.push({ kind, id: obj.id || obj.name, from: [Math.round(obj.x * 10) / 10, Math.round(obj.y * 10) / 10], to: [Math.round(target.x * 10) / 10, Math.round(target.y * 10) / 10], d: Math.round(d * 10) / 10 });
+      obj.x = Math.round(target.x * 10) / 10;
+      obj.y = Math.round(target.y * 10) / 10;
+      return true;
+    };
+    (D.TRANSIT_STOPS || []).forEach(s => { if (snapOne(s, "stop")) moved++; });
+    const stopById = {};
+    (D.TRANSIT_STOPS || []).forEach(s => { stopById[s.id] = s; });
+    (D.POIS || []).forEach(p => {
+      if (!p) return;
+      if (p.kind === "transit") {
+        const s = stopById[p.transitStopId];
+        if (s) { p.x = s.x; p.y = s.y; }
+        return;
+      }
+      if (snapOne(p, "poi")) moved++;
+    });
+    window.__dataWalkSnaps = samples;
+    return moved;
+  }
+
   function buildCollisionWorld() {
     const corridors = buildRoadCorridors();
     landmarkColliders = [];
@@ -5393,6 +5871,8 @@
   // POI 位置在 prepareWorldPositions 中可能被移动到可达点，
   // 此函数在其后调用：为仍离道路走廊过远的 POI 补接入巷道，
   // 重建碰撞掩码与导航网格，并把新巷道画进底图（幂等）。
+  // W5：补的巷道同样受「≤60 单位 / 不跨水 / 不穿楼」约束，超限时宁可让 POI
+  // 留在最近的 walkable 格，也不再拉一条横穿街区的长巷。
   function ensurePoiAccess() {
     if (!built) return;
     const corridors = buildRoadCorridors();
@@ -5410,13 +5890,16 @@
       return best;
     }
     const added = [];
-    D.POIS.forEach(p => {
+    (D.POIS || []).forEach(p => {
+      if (!p || !isFinite(p.x) || !isFinite(p.y)) return;
       const n = nearestCorridor(p.x, p.y);
-      if (n && n.d > 2) {
-        const lane = { w: 6, pts: [[p.x, p.y], [n.px, n.py]] };
-        D.MINOR_LANES.push(lane);
-        added.push(lane);
-      }
+      if (!n || n.d <= 2) return;
+      const lane = { w: 6, pts: [[p.x, p.y], [n.px, n.py]] };
+      if (laneLength(lane) > ACCESS_LANE_MAX_LEN) return;
+      if (laneCrossesWater(lane)) return;
+      if (laneHitsBuilding(lane)) return;
+      D.MINOR_LANES.push(lane);
+      added.push(lane);
     });
     if (!added.length) return;
     invalidateRoadCorridors();
@@ -5770,11 +6253,20 @@
     return true;
   }
 
+  // W1 比例尺统一：世界坐标 → 真实米数用投影比例（GEO.UNITS_PER_REAL_METER，
+  // 1 单位 ≈ 6.69 米），不再沿用玩法层 unitsPerMeter=2。审计：广州站→石牌村
+  // 1180 单位旧显示 598 m（≈6 分 39 秒），真实是 ≈7.89 km（步行约 88 分钟）。
+  // 步速换算仍按玩法米（unitsPerMeter）保留在 WALK_SPEED 里，不受这里影响。
+  const REAL_METERS_PER_UNIT = 1 / UNITS_PER_REAL_METER; // ≈6.687 真实米/世界单位
   function toMeters(units) {
-    return units / ((D.WORLD && D.WORLD.unitsPerMeter) || 4);
+    const u = finiteNumber(units, 0);
+    // 旧数据/异常调用兜底：没有 GEO 时用玩法比例（2 单位/米）
+    if (!(UNITS_PER_REAL_METER > 0)) return u / ((D.WORLD && D.WORLD.unitsPerMeter) || 2);
+    return u * REAL_METERS_PER_UNIT;
   }
 
   function walkTimeSeconds(units) {
+    // 真实步行时间：按真实米数 / 真实步速（walkSpeedMps，默认 1.5 m/s）
     return toMeters(units) / ((D.WORLD && D.WORLD.walkSpeedMps) || 1.5);
   }
 
@@ -5811,6 +6303,11 @@
     },
     isWater,
     isRiverChannel,
+    isLakeWater,
+    lakeAt,
+    getAccessLanePrune: () => window.__accessLanePrune || null,
+    getDataWalkSnaps: () => window.__dataWalkSnaps || [],
+    getLandmarkIconBounds,
     riverTop,
     riverBottom,
     riverCenterY,
@@ -5819,6 +6316,7 @@
     getBridgeGeometries: () => ensureBridgeGeometry(),
     getBase: () => baseCanvas,
     getGround: () => buildGroundMap(),
+    getLandmarkColliders: () => landmarkColliders,
     worldSize: WORLD,
     get transform() { return jmTransform; }
   };
