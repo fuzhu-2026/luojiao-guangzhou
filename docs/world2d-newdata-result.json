@@ -1,0 +1,228 @@
+{
+  "loadMs": 3340,
+  "checks": {
+    "legacy": false,
+    "riverSamples": 391,
+    "riverTotalLen": 3507.5,
+    "channels": 2,
+    "islands": [
+      {
+        "id": "ersha",
+        "n": 29
+      },
+      {
+        "id": "shamian",
+        "n": 18
+      },
+      {
+        "id": "haixinsha",
+        "n": 20
+      }
+    ],
+    "bridges": [
+      {
+        "id": "renmin",
+        "x": 845.9,
+        "y": 1393.5,
+        "angle": 155.8,
+        "len": 67.9,
+        "deckW": 20.3
+      },
+      {
+        "id": "jiefang",
+        "x": 1050.5,
+        "y": 1297.2,
+        "angle": 162,
+        "len": 74,
+        "deckW": 20.3
+      },
+      {
+        "id": "haizhu",
+        "x": 1099.5,
+        "y": 1279.3,
+        "angle": 163,
+        "len": 79.2,
+        "deckW": 25.8
+      },
+      {
+        "id": "jiangwan",
+        "x": 1286.3,
+        "y": 1278.2,
+        "angle": 12.3,
+        "len": 100.2,
+        "deckW": 20.3
+      },
+      {
+        "id": "haiyin",
+        "x": 1403.6,
+        "y": 1334.3,
+        "angle": 16.9,
+        "len": 103.3,
+        "deckW": 20.3
+      },
+      {
+        "id": "guangzhou",
+        "x": 1835.3,
+        "y": 1323.7,
+        "angle": 177,
+        "len": 162.9,
+        "deckW": 26
+      },
+      {
+        "id": "liede",
+        "x": 2122.9,
+        "y": 1333.8,
+        "angle": 177.8,
+        "len": 120.2,
+        "deckW": 24.9
+      },
+      {
+        "id": "pazhou",
+        "x": 2734.7,
+        "y": 1362,
+        "angle": 3.5,
+        "len": 129.8,
+        "deckW": 22.1
+      }
+    ],
+    "water": {
+      "baitetan": {
+        "x": 673.7,
+        "y": 1441.7,
+        "isWater": true
+      },
+      "ershaInside": {
+        "x": 1668.9,
+        "y": 1326.7,
+        "isWater": false
+      },
+      "shamianInside": {
+        "x": 803.8,
+        "y": 1375,
+        "isWater": false
+      },
+      "haixinshaInside": {
+        "x": 1990.4,
+        "y": 1300,
+        "isWater": false
+      },
+      "hall": {
+        "x": 1145.3,
+        "y": 1020,
+        "isWater": false
+      },
+      "riverAtTianzi": {
+        "x": 1194.3,
+        "y": 1256.7,
+        "isWater": true
+      },
+      "southChannel": {
+        "x": 1623,
+        "y": 1386.7,
+        "isWater": true
+      },
+      "northBankLand": {
+        "x": 918.7,
+        "y": 1200,
+        "isWater": false
+      },
+      "riverWestOfData": {
+        "x": 153.1,
+        "y": 1300,
+        "isWater": false
+      }
+    },
+    "riverTopBottom": [
+      {
+        "x": 900,
+        "top": 1357.8,
+        "bot": 1383.1,
+        "center": 1370.4
+      },
+      {
+        "x": 1100,
+        "top": 1256.6,
+        "bot": 1289.7,
+        "center": 1273.2
+      },
+      {
+        "x": 1600,
+        "top": 1264.3,
+        "bot": 1383.2,
+        "center": 1323.7
+      },
+      {
+        "x": 2400,
+        "top": 1336.4,
+        "bot": 1397.8,
+        "center": 1367.1
+      }
+    ],
+    "bridgeAt": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "bridgeWalkable": {
+      "northWalkable": true,
+      "southWalkable": true,
+      "deckIsWater": false,
+      "path": true
+    },
+    "routeAcross": 2,
+    "colliderCount": 2937,
+    "landmarkTags": {
+      "station": 1,
+      "ancestral": 1,
+      "five-rams": 1,
+      "zhongshan-hall": 1,
+      "arcade": 1,
+      "alley": 1,
+      "arch-pillar-l": 1,
+      "arch-pillar-r": 1,
+      "shamian": 1,
+      "cbd": 1,
+      "stadium": 1,
+      "huacheng": 1,
+      "canton-tower": 1,
+      "expo": 1,
+      "zhongda-gate": 1,
+      "zhongda-pillar-l": 1,
+      "zhongda-pillar-r": 1,
+      "zhenhai": 1,
+      "sacred-heart": 1,
+      "customs": 1,
+      "haixinsha-seat": 1,
+      "opera": 1,
+      "museum": 1,
+      "library": 1,
+      "citic": 1
+    },
+    "data": {
+      "roads": 38,
+      "landmarks": 26,
+      "footprints": 23,
+      "firstRoad": {
+        "name": "广园路",
+        "w": 5.38
+      }
+    },
+    "nav": {
+      "w": 800,
+      "h": 550,
+      "reachable": 273700
+    },
+    "baseOk": true,
+    "groundOk": true,
+    "nightGlowMs": 1.4,
+    "minimapOk": true,
+    "buildMs": null,
+    "consoleErrors": []
+  },
+  "consoleErrors": []
+}

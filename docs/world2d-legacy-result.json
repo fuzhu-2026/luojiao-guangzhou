@@ -1,0 +1,48 @@
+{
+  "info": {
+    "built": true,
+    "legacy": true,
+    "waterPct": 33.5,
+    "riverTop1300": 1173.0667051954406,
+    "riverBottom1300": 1329.4082959828652,
+    "bridgeAt1300": null,
+    "colliders": 2805,
+    "landmarkTags": [
+      "station",
+      "ancestral",
+      "five-rams",
+      "zhongshan-hall",
+      "arcade",
+      "alley",
+      "arch-pillar-l",
+      "arch-pillar-r",
+      "shamian",
+      "cbd",
+      "stadium",
+      "canton-tower",
+      "expo",
+      "zhongda-gate",
+      "baiyun-pavilion",
+      "zhenhai",
+      "sacred-heart",
+      "customs",
+      "haixinsha-seat",
+      "opera",
+      "zhongda-pillar-l",
+      "zhongda-pillar-r",
+      "cbd-tower-a",
+      "cbd-tower-b",
+      "cbd-tower-c",
+      "cbd-tower-d",
+      "station-clock"
+    ],
+    "nav": [
+      800,
+      550
+    ],
+    "pathOk": true,
+    "ambient": true,
+    "consoleErrors": []
+  },
+  "loadMs": 3297
+}

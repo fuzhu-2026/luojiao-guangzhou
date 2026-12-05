@@ -9,7 +9,6 @@
   const W = D.WORLD.w;
   const H = D.WORLD.h;
   const WORLD = D.WORLD;
-  const BRIDGES = D.BRIDGES;
 
   const PAPER = "#ece3cf";
   const PAPER_LIGHT = "#f6efdf";
@@ -126,20 +125,503 @@
   }
 
   // ---------------------------------------------------------
-  // River geometry
+  // River geometry（v2：折线中心线 + 逐点宽度）
+  // 新数据（P2-data）：D.RIVER = { center:[[x,y],...], widths:[宽...], width,
+  //   thickness, channels:[{center,widths}], islands:[{id,name,pts}] }，世界坐标。
+  // 旧数据（center 为数字）：完整回退旧水平带公式，保持旧观感。
+  // 对外签名不变：riverTop / riverBottom / isWater / isRiverChannel / bridgeAt。
   // ---------------------------------------------------------
+  const RIVER_DATA = D.RIVER || {};
+  const LEGACY_RIVER = !(Array.isArray(RIVER_DATA.center) && RIVER_DATA.center.length > 1 &&
+    (Array.isArray(RIVER_DATA.center[0]) || (RIVER_DATA.center[0] && typeof RIVER_DATA.center[0] === "object")));
+  const GEO = window.GEO || null;
+  const UNITS_PER_REAL_METER = (GEO && GEO.UNITS_PER_REAL_METER) || 0.14955;
+  // data.js 的路宽/公园尺寸已是「真实米 × 0.1496」的世界单位；旧数据 w 已是手绘视觉宽度。
+  // 视觉放大系数 ≈ 1/0.1496，让新数据路网回到旧手绘画风的粗细。
+  const ROAD_VISUAL_SCALE = 6.7;
+  const WATER_INDEX_CELL = 96;
+  const RIVER_WAVE_STEP = 9;
+
+  let riverGeo = null;
+  let bridgeGeos = null;
+
+  function finiteNumber(v, fallback) {
+    return typeof v === "number" && isFinite(v) ? v : fallback;
+  }
+  function medianOf(list) {
+    if (!list || !list.length) return 0;
+    const sorted = list.slice().sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  }
+
+  // 旧版水平带公式（仅旧数据 / 兜底使用）
+  function legacyRiverTop(x) {
+    return RIVER_DATA.center + Math.sin(x * 0.00285) * 18 + Math.sin(x * 0.0091 + 1.2) * 6;
+  }
+  function legacyRiverBottom(x) {
+    return legacyRiverTop(x) + RIVER_DATA.thickness + Math.sin(x * 0.0039 + 2.4) * 9;
+  }
+
+  function toWorldPoints(raw) {
+    const out = [];
+    if (!Array.isArray(raw)) return out;
+    raw.forEach(p => {
+      if (!p) return;
+      const x = Array.isArray(p) ? +p[0] : +p.x;
+      const y = Array.isArray(p) ? +p[1] : +p.y;
+      if (isFinite(x) && isFinite(y)) out.push([x, y]);
+    });
+    return out;
+  }
+
+  function normalizeWidths(raw, n, fallback) {
+    const src = Array.isArray(raw) ? raw.map(Number).filter(w => isFinite(w) && w > 0) : [];
+    const fb = Math.max(4, finiteNumber(fallback, 40));
+    if (!src.length) return new Array(n).fill(fb);
+    if (src.length === n) return src.slice();
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0 : (i / (n - 1)) * (src.length - 1);
+      const i0 = Math.floor(t);
+      const i1 = Math.min(src.length - 1, i0 + 1);
+      out[i] = lerp(src[i0], src[i1], t - i0);
+    }
+    return out;
+  }
+
+  // 折线 → 平滑法线采样（步长约 9 世界单位），供河岸多边形 / 水波 / 游船使用
+  function buildLineGeometry(rawPts, rawWidths, nominalWidth) {
+    const pts = toWorldPoints(rawPts);
+    if (pts.length < 2) return null;
+    const widths = normalizeWidths(rawWidths, pts.length, nominalWidth || 40);
+    // 数据可能误传真实米（如 450m）；正常契约下已是世界单位（220m→≈33）
+    const conv = medianOf(widths) > 380 ? UNITS_PER_REAL_METER : 1;
+    const w = widths.map(v => Math.max(2, v * conv));
+    const segs = [];
+    let total = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0], ay = pts[i][1];
+      const bx = pts[i + 1][0], by = pts[i + 1][1];
+      const dx = bx - ax, dy = by - ay;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.01) continue;
+      segs.push({ ax, ay, bx, by, len, cum: total, ux: dx / len, uy: dy / len, wA: w[i], wB: w[i + 1] });
+      total += len;
+    }
+    if (!segs.length || total < 1) return null;
+    const pointNormals = pts.map((p, i) => {
+      const a = segs[Math.max(0, i - 1)];
+      const b = segs[Math.min(segs.length - 1, i)];
+      let tx = a.ux + b.ux, ty = a.uy + b.uy;
+      const tl = Math.hypot(tx, ty) || 1;
+      tx /= tl; ty /= tl;
+      return { tx, ty, nx: ty, ny: -tx };
+    });
+    const count = Math.max(12, Math.ceil(total / RIVER_WAVE_STEP));
+    const samples = [];
+    let segCursor = 0;
+    for (let k = 0; k <= count; k++) {
+      const d = total * k / count;
+      while (segCursor < segs.length - 1 && d > segs[segCursor].cum + segs[segCursor].len) segCursor++;
+      const seg = segs[segCursor];
+      const f = seg.len > 0 ? clamp((d - seg.cum) / seg.len, 0, 1) : 0;
+      const nA = pointNormals[segCursor];
+      const nB = pointNormals[Math.min(pointNormals.length - 1, segCursor + 1)];
+      let tx = lerp(nA.tx, nB.tx, f), ty = lerp(nA.ty, nB.ty, f);
+      const tl = Math.hypot(tx, ty) || 1;
+      tx /= tl; ty /= tl;
+      samples.push({
+        x: lerp(seg.ax, seg.bx, f),
+        y: lerp(seg.ay, seg.by, f),
+        tx, ty, nx: ty, ny: -tx,
+        halfW: Math.max(2, lerp(seg.wA, seg.wB, f) / 2),
+        t: k / count
+      });
+    }
+    return { pts, segs, samples, total };
+  }
+
+  function ellipsePolygon(cx, cy, rx, ry, n) {
+    const pts = [];
+    const count = n || 28;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      pts.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]);
+    }
+    return pts;
+  }
+
+  // 无 RIVER.islands 时（旧数据 / 缺字段兜底）用 PARKS 椭圆近似沙洲
+  function fallbackIslandsFromParks() {
+    const out = [];
+    (D.PARKS || []).forEach(p => {
+      const id = String(p.id || "");
+      if (id !== "ersha" && id !== "shamian") return;
+      out.push({
+        id, name: p.name || id,
+        pts: ellipsePolygon(p.x, p.y, p.rx, p.ry, 30)
+      });
+    });
+    return out;
+  }
+
+  // 河道折线在东西两端向画布外延伸，避免河面在图幅中间「凭空断头」
+  function extendLineEnds(pts, widths) {
+    const out = pts.map(p => [p[0], p[1]]);
+    const w = widths.slice();
+    const extend = dir => {
+      const i0 = dir > 0 ? pts.length - 2 : 1;
+      const i1 = dir > 0 ? pts.length - 1 : 0;
+      if (i0 < 0 || i1 < 0) return;
+      const dx = pts[i1][0] - pts[i0][0];
+      const dy = pts[i1][1] - pts[i0][1];
+      const segLen = Math.hypot(dx, dy) || 1;
+      const ux = dx / segLen, uy = dy / segLen;
+      const edgeX = dir > 0 ? W + 40 : -40;
+      const edgeW = dir > 0 ? widths[widths.length - 1] : widths[0];
+      for (let k = 1; k <= 48; k++) {
+        const nx = pts[i1][0] + ux * segLen * k;
+        const ny = pts[i1][1] + uy * segLen * k;
+        if (dir > 0 ? nx > edgeX : nx < edgeX) break;
+        if (ny < -60 || ny > H + 60) break;
+        if (dir > 0) { out.push([nx, ny]); w.push(edgeW); }
+        else { out.unshift([nx, ny]); w.unshift(edgeW); }
+      }
+    };
+    extend(1);
+    extend(-1);
+    return { pts: out, widths: w };
+  }
+
+  function buildRiverGeometry() {
+    const geo = {
+      legacy: LEGACY_RIVER,
+      main: null,
+      lines: [],
+      channels: [],
+      islands: [],
+      index: null
+    };
+    if (LEGACY_RIVER) {
+      // 旧数据：用旧河岸公式生成水平带状中心线（渲染与旧版一致）
+      const pts = [];
+      for (let x = -40; x <= W + 40; x += 16) {
+        pts.push([x, (legacyRiverTop(x) + legacyRiverBottom(x)) / 2]);
+      }
+      const widths = pts.map(p => legacyRiverBottom(p[0]) - legacyRiverTop(p[0]));
+      geo.main = buildLineGeometry(pts, widths, RIVER_DATA.thickness || 148);
+      if (geo.main) geo.lines.push({ kind: "river", line: geo.main });
+    } else {
+      const nominal = RIVER_DATA.width || RIVER_DATA.thickness || 33;
+      const mainPts = toWorldPoints(RIVER_DATA.center);
+      const mainWidths = normalizeWidths(RIVER_DATA.widths, mainPts.length, nominal);
+      const extended = extendLineEnds(mainPts, mainWidths);
+      geo.main = buildLineGeometry(extended.pts, extended.widths, nominal);
+      if (geo.main) geo.lines.push({ kind: "river", line: geo.main });
+      const rawChannels = Array.isArray(RIVER_DATA.channels) ? RIVER_DATA.channels : [];
+      rawChannels.forEach((ch, ci) => {
+        if (!ch) return;
+        const line = buildLineGeometry(ch.center || ch.pts, ch.widths, ch.width || ch.thickness || 60);
+        if (!line) return;
+        const channel = { name: ch.name || ("航道" + (ci + 1)), line };
+        geo.channels.push(channel);
+        geo.lines.push({ kind: "channel", channel, line });
+      });
+      const rawIslands = Array.isArray(RIVER_DATA.islands) ? RIVER_DATA.islands : [];
+      rawIslands.forEach((isl, ii) => {
+        if (!isl) return;
+        const pts = toWorldPoints(isl.pts || isl.polygon || isl.points);
+        if (pts.length < 3) return;
+        geo.islands.push({ id: isl.id || ("island" + ii), name: isl.name || "", pts });
+      });
+    }
+    if (!geo.islands.length) geo.islands = fallbackIslandsFromParks();
+    geo.index = buildWaterIndex(geo);
+    riverGeo = geo;
+    return geo;
+  }
+
+  function ensureRiverGeometry() {
+    if (!riverGeo) buildRiverGeometry();
+    return riverGeo;
+  }
+
+  function buildWaterIndex(geo) {
+    const cell = WATER_INDEX_CELL;
+    const cols = Math.ceil(W / cell) + 2;
+    const rows = Math.ceil(H / cell) + 2;
+    const cells = new Array(cols * rows);
+    const segs = [];
+    geo.lines.forEach(entry => {
+      const line = entry.line;
+      let maxHalf = 0;
+      line.segs.forEach(s => { maxHalf = Math.max(maxHalf, s.wA / 2, s.wB / 2); });
+      line.segs.forEach(s => {
+        const dx = s.bx - s.ax, dy = s.by - s.ay;
+        const l2 = dx * dx + dy * dy || 1;
+        segs.push({ ax: s.ax, ay: s.ay, dx, dy, l2, halfA: s.wA / 2, halfB: s.wB / 2 });
+        const si = segs.length - 1;
+        const pad = maxHalf + 6;
+        const x0 = Math.max(0, Math.floor((Math.min(s.ax, s.bx) - pad) / cell));
+        const x1 = Math.min(cols - 1, Math.floor((Math.max(s.ax, s.bx) + pad) / cell));
+        const y0 = Math.max(0, Math.floor((Math.min(s.ay, s.by) - pad) / cell));
+        const y1 = Math.min(rows - 1, Math.floor((Math.max(s.ay, s.by) + pad) / cell));
+        for (let gy = y0; gy <= y1; gy++) {
+          for (let gx = x0; gx <= x1; gx++) {
+            const key = gy * cols + gx;
+            if (!cells[key]) cells[key] = [];
+            cells[key].push(si);
+          }
+        }
+      });
+    });
+    return { cell, cols, rows, cells, segs };
+  }
+
+  // 点到最近水线（主河道 + 航道）的投影信息，供 isWater / 采样使用
+  function nearestWater(x, y) {
+    const geo = ensureRiverGeometry();
+    const idx = geo.index;
+    if (!idx) return null;
+    const gx = clamp(Math.floor(x / idx.cell), 0, idx.cols - 1);
+    const gy = clamp(Math.floor(y / idx.cell), 0, idx.rows - 1);
+    const list = idx.cells[gy * idx.cols + gx];
+    if (!list) return null;
+    let best = null;
+    for (let k = 0; k < list.length; k++) {
+      const s = idx.segs[list[k]];
+      let t = ((x - s.ax) * s.dx + (y - s.ay) * s.dy) / s.l2;
+      t = clamp(t, 0, 1);
+      const px = s.ax + s.dx * t, py = s.ay + s.dy * t;
+      const d = Math.hypot(x - px, y - py);
+      const half = lerp(s.halfA, s.halfB, t);
+      if (!best || d - half < best.d - best.half) best = { d, half, px, py };
+    }
+    return best;
+  }
+
+  function pointInPolygon(x, y, pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i][0], yi = pts[i][1];
+      const xj = pts[j][0], yj = pts[j][1];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  function islandAt(x, y) {
+    const geo = ensureRiverGeometry();
+    for (let i = 0; i < geo.islands.length; i++) {
+      if (pointInPolygon(x, y, geo.islands[i].pts)) return geo.islands[i];
+    }
+    return null;
+  }
+
+  // 折线最近点（投影 + 局部半宽 / 法线），供桥梁与河岸使用
+  function nearestOnLine(line, x, y) {
+    if (!line) return null;
+    let best = null;
+    for (let i = 0; i < line.segs.length; i++) {
+      const s = line.segs[i];
+      const dx = s.bx - s.ax, dy = s.by - s.ay;
+      const l2 = dx * dx + dy * dy || 1;
+      let t = ((x - s.ax) * dx + (y - s.ay) * dy) / l2;
+      t = clamp(t, 0, 1);
+      const px = s.ax + dx * t, py = s.ay + dy * t;
+      const d2 = (x - px) ** 2 + (y - py) ** 2;
+      if (!best || d2 < best.d2) {
+        best = {
+          d2, px, py, t,
+          halfW: lerp(s.wA, s.wB, t) / 2,
+          nx: s.uy, ny: -s.ux,
+          tx: s.ux, ty: s.uy
+        };
+      }
+    }
+    return best;
+  }
+
+  // 沿中心线参数 t（0..1 弧长）采样，附切线与法线
+  function riverSampleAt(t) {
+    const geo = ensureRiverGeometry();
+    if (!geo.main) return null;
+    const samples = geo.main.samples;
+    const tt = clamp(t, 0, 1) * (samples.length - 1);
+    const i0 = Math.floor(tt);
+    const i1 = Math.min(samples.length - 1, i0 + 1);
+    const f = tt - i0;
+    const a = samples[i0], b = samples[i1];
+    let tx = lerp(a.tx, b.tx, f), ty = lerp(a.ty, b.ty, f);
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl; ty /= tl;
+    return {
+      x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f),
+      tx, ty, nx: ty, ny: -tx,
+      halfW: lerp(a.halfW, b.halfW, f)
+    };
+  }
+
+  // 对给定 x 找 |px-x| 最小的采样段做折线插值（最近点投影）
+  function projectVertical(line, x) {
+    let best = null;
+    for (let i = 0; i < line.segs.length; i++) {
+      const s = line.segs[i];
+      const dx = s.bx - s.ax;
+      if (Math.abs(dx) < 0.001) {
+        if (Math.abs(x - s.ax) < 0.5) {
+          const d = Math.abs(x - s.ax);
+          if (!best || d < best.d) best = { d, y: (s.ay + s.by) / 2, halfW: (s.wA + s.wB) / 4 };
+        }
+        continue;
+      }
+      const t = clamp((x - s.ax) / dx, 0, 1);
+      const px = s.ax + dx * t;
+      const d = Math.abs(px - x);
+      if (!best || d < best.d) best = { d, y: lerp(s.ay, s.by, t), halfW: lerp(s.wA, s.wB, t) / 2 };
+    }
+    return best;
+  }
+
+  function riverCenterY(x) {
+    const geo = ensureRiverGeometry();
+    if (geo.main) {
+      const hit = projectVertical(geo.main, x);
+      if (hit) return hit.y;
+    }
+    return (legacyRiverTop(x) + legacyRiverBottom(x)) / 2;
+  }
+  function riverHalfWidth(x) {
+    const geo = ensureRiverGeometry();
+    if (geo.main) {
+      const hit = projectVertical(geo.main, x);
+      if (hit) return hit.halfW;
+    }
+    return Math.max(2, (legacyRiverBottom(x) - legacyRiverTop(x)) / 2);
+  }
   function riverTop(x) {
-    return D.RIVER.center + Math.sin(x * 0.00285) * 18 + Math.sin(x * 0.0091 + 1.2) * 6;
+    return riverCenterY(x) - riverHalfWidth(x);
   }
   function riverBottom(x) {
-    return riverTop(x) + D.RIVER.thickness + Math.sin(x * 0.0039 + 2.4) * 9;
+    return riverCenterY(x) + riverHalfWidth(x);
   }
+
+  // 桥梁几何：新数据 {id,name,x,y,angle(0-180 北起顺时针)}；旧数据 {x,w}
+  function nearestRoadDrawWidth(x, y) {
+    let best = null;
+    (D.ROADS || []).forEach(r => {
+      const pts = r.pts || [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const d2 = squaredDistanceToSegment(x, y, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+        if (!best || d2 < best.d2) best = { d2, r };
+      }
+    });
+    if (!best || best.d2 > 110 * 110) return 15;
+    return roadDrawW(best.r) * 0.92;
+  }
+
+  function buildBridgeGeometry() {
+    const out = [];
+    const list = Array.isArray(D.BRIDGES) ? D.BRIDGES : [];
+    const geo = ensureRiverGeometry();
+    list.forEach((b, bi) => {
+      if (!b) return;
+      const hasAxis = typeof b.angle === "number" && isFinite(b.angle) && isFinite(b.x) && isFinite(b.y);
+      let cx, cy, angleDeg;
+      if (hasAxis) {
+        cx = b.x; cy = b.y; angleDeg = b.angle;
+      } else if (isFinite(b.x)) {
+        cx = b.x;
+        cy = (legacyRiverTop(cx) + legacyRiverBottom(cx)) / 2;
+        angleDeg = 180; // 旧数据桥为南北向
+      } else {
+        return;
+      }
+      const near = geo.main ? nearestOnLine(geo.main, cx, cy) : null;
+      const halfW = near ? near.halfW : Math.max(10, (legacyRiverBottom(cx) - legacyRiverTop(cx)) / 2);
+      const nx = near ? near.nx : 0;
+      const ny = near ? near.ny : -1;
+      const rad = (angleDeg * Math.PI) / 180;
+      const ux = Math.sin(rad), uy = -Math.cos(rad); // 桥轴方向（正北为 0°，顺时针）
+      const vx = -uy, vy = ux;                       // 桥面横向
+      const dot = Math.abs(ux * nx + uy * ny);
+      let len, deckW;
+      if (hasAxis) {
+        len = clamp((2 * halfW) / Math.max(0.42, dot) + 46, 2 * halfW + 30, 2 * halfW + 260);
+        deckW = clamp(nearestRoadDrawWidth(cx, cy), 10, 26);
+      } else {
+        len = (legacyRiverBottom(cx) - legacyRiverTop(cx)) + 50;
+        deckW = Math.max(20, finiteNumber(b.w, 80));
+      }
+      const halfLen = len / 2;
+      const halfDeck = deckW / 2;
+      const endA = { x: cx + ux * halfLen, y: cy + uy * halfLen };
+      const endB = { x: cx - ux * halfLen, y: cy - uy * halfLen };
+      const northEnd = endA.y <= endB.y ? endA : endB;
+      const southEnd = endA.y <= endB.y ? endB : endA;
+      const corners = [
+        { x: cx + ux * halfLen + vx * halfDeck, y: cy + uy * halfLen + vy * halfDeck },
+        { x: cx + ux * halfLen - vx * halfDeck, y: cy + uy * halfLen - vy * halfDeck },
+        { x: cx - ux * halfLen - vx * halfDeck, y: cy - uy * halfLen - vy * halfDeck },
+        { x: cx - ux * halfLen + vx * halfDeck, y: cy - uy * halfLen + vy * halfDeck }
+      ];
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      corners.forEach(c => {
+        x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x);
+        y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y);
+      });
+      out.push({
+        id: b.id || ("bridge" + bi),
+        name: b.name || "",
+        cx, cy, angleDeg, ux, uy, vx, vy,
+        canvasAngle: Math.atan2(uy, ux),
+        halfW, len, deckW, northEnd, southEnd, corners,
+        bbox: { x0, x1, y0, y1 }
+      });
+    });
+    bridgeGeos = out;
+    return out;
+  }
+
+  function ensureBridgeGeometry() {
+    if (!bridgeGeos) buildBridgeGeometry();
+    return bridgeGeos;
+  }
+
+  // 桥面矩形内（含桥头引道余量）判定：桥面可走，不属于水面
+  function onBridgeDeck(x, y, pad) {
+    const geos = ensureBridgeGeometry();
+    const extra = pad || 0;
+    for (let i = 0; i < geos.length; i++) {
+      const g = geos[i];
+      const dx = x - g.cx, dy = y - g.cy;
+      const lx = dx * g.ux + dy * g.uy;
+      const ly = dx * g.vx + dy * g.vy;
+      if (Math.abs(lx) <= g.len / 2 - 1.5 + extra && Math.abs(ly) <= g.deckW / 2 - 0.4 + extra) return true;
+    }
+    return false;
+  }
+
   function bridgeAt(x) {
-    return BRIDGES.find(b => Math.abs(x - b.x) <= b.w / 2 - 2) || null;
+    const geos = ensureBridgeGeometry();
+    for (let i = 0; i < geos.length; i++) {
+      const b = geos[i];
+      if (x >= b.bbox.x0 && x <= b.bbox.x1 && b.bbox.y1 - b.bbox.y0 > 40) {
+        return { id: b.id, name: b.name, x: b.cx, y: b.cy, w: b.deckW, angle: b.angleDeg };
+      }
+    }
+    return null;
   }
+
   function isWater(x, y) {
-    if (y < riverTop(x) || y > riverBottom(x)) return false;
-    return !bridgeAt(x);
+    if (onBridgeDeck(x, y, 0)) return false;
+    const geo = ensureRiverGeometry();
+    if (geo.islands.length && islandAt(x, y)) return false;
+    const near = nearestWater(x, y);
+    return !!(near && near.d <= near.half);
+  }
+  function isRiverChannel(x, y) {
+    return isWater(x, y);
   }
   function isBlocked(x, y) {
     if (!built) {
@@ -148,22 +630,56 @@
     }
     return !isWalkable(x, y, PLAYER_RADIUS);
   }
-  function isRiverChannel(x, y) {
-    return y >= riverTop(x) && y <= riverBottom(x);
-  }
-  function riverPath(g, outset) {
+
+  // 河道（含航道）的封闭填充带：north 岸正序 + south 岸逆序
+  function riverBandPath(g, line, outset) {
     const o = outset || 0;
+    const samples = line.samples;
+    if (!samples.length) return;
     g.beginPath();
-    const step = 18;
-    for (let x = -40; x <= W + 40; x += step) {
-      const y = riverTop(x) - o;
-      if (x === -40) g.moveTo(x, y); else g.lineTo(x, y);
+    let s = samples[0];
+    g.moveTo(s.x + s.nx * (s.halfW + o), s.y + s.ny * (s.halfW + o));
+    for (let i = 1; i < samples.length; i++) {
+      s = samples[i];
+      g.lineTo(s.x + s.nx * (s.halfW + o), s.y + s.ny * (s.halfW + o));
     }
-    for (let x = W + 40; x >= -40; x -= step) {
-      const y = riverBottom(x) + o;
-      g.lineTo(x, y);
+    for (let i = samples.length - 1; i >= 0; i--) {
+      s = samples[i];
+      g.lineTo(s.x - s.nx * (s.halfW + o), s.y - s.ny * (s.halfW + o));
     }
     g.closePath();
+  }
+
+  // 主河道填充带（旧签名 riverPath(g, outset) 保留给内部绘制使用）
+  function riverPath(g, outset) {
+    const geo = ensureRiverGeometry();
+    riverBandPath(g, geo.main, outset || 0);
+  }
+
+  // 沿道路取「非水面」子折线，供 3D 地面缓存的车道线使用
+  function drySubpaths(pts) {
+    const out = [];
+    let cur = [];
+    const step = 8;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0], ay = pts[i][1];
+      const bx = pts[i + 1][0], by = pts[i + 1][1];
+      const len = Math.hypot(bx - ax, by - ay);
+      const n = Math.max(1, Math.ceil(len / step));
+      for (let k = 0; k <= n; k++) {
+        const f = k / n;
+        const px = ax + (bx - ax) * f;
+        const py = ay + (by - ay) * f;
+        if (isWater(px, py)) {
+          if (cur.length > 1) out.push(cur);
+          cur = [];
+        } else {
+          cur.push([px, py]);
+        }
+      }
+    }
+    if (cur.length > 1) out.push(cur);
+    return out;
   }
 
   // ---------------------------------------------------------
@@ -171,6 +687,9 @@
   // ---------------------------------------------------------
   function build() {
     if (built) return;
+    // 先构建河道 / 桥梁几何（后续碰撞、导航、绘制共用同一份数据）
+    ensureRiverGeometry();
+    ensureBridgeGeometry();
     baseCanvas = document.createElement("canvas");
     baseCanvas.width = Math.round(W * BASE_RENDER_SCALE);
     baseCanvas.height = Math.round(H * BASE_RENDER_SCALE);
@@ -221,21 +740,62 @@
   // 近处地面细节：车道线、斑马线、路缘、人行道砖缝、井盖、
   // 公园草斑、水波高光。只画在地面缓存上，供 3D 视图使用。
   // ---------------------------------------------------------
+  // 道路交点（供斑马线/井盖自动生成），道路折线两两求交 + 20 世界单位去重
+  let roadCrossingsCache = null;
+  function segmentIntersection(ax, ay, bx, by, cx, cy, dx, dy) {
+    const rX = bx - ax, rY = by - ay;
+    const sX = dx - cx, sY = dy - cy;
+    const denom = rX * sY - rY * sX;
+    if (Math.abs(denom) < 1e-6) return null;
+    const t = ((cx - ax) * sY - (cy - ay) * sX) / denom;
+    const u = ((cx - ax) * rY - (cy - ay) * rX) / denom;
+    if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+    return { x: ax + rX * t, y: ay + rY * t, t, u };
+  }
+  function roadIntersections() {
+    if (roadCrossingsCache) return roadCrossingsCache;
+    const roads = (D.ROADS || []).filter(r => r.pts && r.pts.length > 1);
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < roads.length; i++) {
+      for (let j = i + 1; j < roads.length; j++) {
+        const a = roads[i], b = roads[j];
+        for (let ai = 0; ai < a.pts.length - 1; ai++) {
+          for (let bi = 0; bi < b.pts.length - 1; bi++) {
+            const hit = segmentIntersection(
+              a.pts[ai][0], a.pts[ai][1], a.pts[ai + 1][0], a.pts[ai + 1][1],
+              b.pts[bi][0], b.pts[bi][1], b.pts[bi + 1][0], b.pts[bi + 1][1]
+            );
+            if (!hit) continue;
+            const key = Math.round(hit.x / 22) + ":" + Math.round(hit.y / 22);
+            if (seen[key]) continue;
+            seen[key] = 1;
+            const ang = Math.atan2(a.pts[ai + 1][1] - a.pts[ai][1], a.pts[ai + 1][0] - a.pts[ai][0]);
+            out.push({ x: hit.x, y: hit.y, angle: ang, major: !!(a.major || b.major) });
+          }
+        }
+      }
+    }
+    roadCrossingsCache = out;
+    return out;
+  }
+
   function drawGroundDetail(g) {
     const rnd = mulberry32(7743);
     g.save();
     g.lineCap = "butt";
     g.lineJoin = "round";
 
-    // 主干道：沥青磨损噪点 + 中央虚线 + 两侧实线 + 路缘
+    // 主干道：沥青磨损噪点 + 中央虚线 + 两侧实线 + 路缘 + 人行道砖缝
     D.ROADS.forEach(r => {
-      if (!r.major) return;
-      const rw = r.w * 0.82;
-      // 磨损噪点（沿道路撒少量深色斑）
+      if (!r.major || !r.pts || r.pts.length < 2) return;
+      const rw = roadDrawW(r);
       const pts = r.pts;
+      const dry = drySubpaths(pts);
+      // 磨损噪点（沿道路撒少量深色斑，跨水段跳过）
       let total = 0;
       for (let i = 0; i < pts.length - 1; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-      const specks = Math.min(220, Math.floor(total / 9));
+      const specks = Math.min(150, Math.floor(total / 12));
       for (let i = 0; i < specks; i++) {
         let t = rnd() * total;
         for (let k = 0; k < pts.length - 1; k++) {
@@ -244,6 +804,7 @@
             const f = segLen > 0 ? t / segLen : 0;
             const x = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * f + (rnd() - 0.5) * rw * 0.8;
             const y = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * f + (rnd() - 0.5) * rw * 0.8;
+            if (isWater(x, y)) break;
             g.fillStyle = `rgba(96,86,64,${0.04 + rnd() * 0.06})`;
             g.fillRect(x, y, 1.4 + rnd() * 2.2, 1 + rnd() * 1.6);
             break;
@@ -251,29 +812,23 @@
           t -= segLen;
         }
       }
-      // 中央虚线（暖白）
-      line(g, pts);
+      // 中央虚线
       g.strokeStyle = "rgba(250,246,232,.55)";
       g.lineWidth = 1.5;
       g.setLineDash([10, 14]);
-      g.stroke();
+      dry.forEach(sub => { line(g, sub); g.stroke(); });
       g.setLineDash([]);
       // 两侧车道实线
+      g.strokeStyle = "rgba(248,243,228,.34)";
+      g.lineWidth = 1;
       [-1, 1].forEach(side => {
-        const off = rw * 0.27 * side;
-        const shifted = offsetPolyline(pts, off);
-        line(g, shifted);
-        g.strokeStyle = "rgba(248,243,228,.34)";
-        g.lineWidth = 1;
-        g.stroke();
+        drySubpaths(offsetPolyline(pts, rw * 0.27 * side)).forEach(sub => { line(g, sub); g.stroke(); });
       });
       // 路缘石
+      g.strokeStyle = "rgba(105,93,70,.3)";
+      g.lineWidth = 1.8;
       [-1, 1].forEach(side => {
-        const shifted = offsetPolyline(pts, (rw / 2 + 1.6) * side);
-        line(g, shifted);
-        g.strokeStyle = "rgba(105,93,70,.3)";
-        g.lineWidth = 1.8;
-        g.stroke();
+        drySubpaths(offsetPolyline(pts, (rw / 2 + 1.6) * side)).forEach(sub => { line(g, sub); g.stroke(); });
       });
       // 人行道砖缝（路缘外侧横向短刻线）
       const step = 11;
@@ -286,6 +841,7 @@
         for (let s = step - (acc % step); s < segLen; s += step) {
           const f = s / segLen;
           const x = ax + (bx - ax) * f, y = ay + (by - ay) * f;
+          if (isWater(x, y)) continue;
           [-1, 1].forEach(side => {
             const o1 = rw / 2 + 2.4, o2 = rw / 2 + 8.5;
             g.strokeStyle = "rgba(112,99,75,.16)";
@@ -300,17 +856,13 @@
       }
     });
 
-    // 斑马线：主要路口（道路端点与交叉点附近）
-    const crossings = [
-      [949, 664], [1214, 874], [1726, 674], [1978, 752], [2252, 680],
-      [1118, 936], [1380, 1124], [1702, 1432], [1262, 1582], [2508, 1504],
-      [760, 844], [552, 666], [2112, 766], [1496, 1436]
-    ];
-    crossings.forEach((c, ci) => {
-      const horizontal = ci % 2 === 0;
+    // 斑马线：由道路交叉点自动生成（按两路夹角方向铺斑马条）
+    const crossings = roadIntersections().filter(c => c.major);
+    crossings.forEach(c => {
+      if (isWater(c.x, c.y)) return;
       g.save();
-      g.translate(c[0], c[1]);
-      if (!horizontal) g.rotate(Math.PI / 2);
+      g.translate(c.x, c.y);
+      g.rotate(c.angle + Math.PI / 2);
       g.fillStyle = "rgba(250,246,233,.5)";
       for (let i = -3; i <= 3; i++) {
         g.fillRect(i * 5 - 1.6, -13, 3.2, 26);
@@ -318,23 +870,30 @@
       g.restore();
     });
 
-    // 井盖
-    const covers = [
-      [700, 660], [1300, 800], [1850, 790], [2350, 680], [1000, 1050],
-      [1500, 1440], [2000, 1380], [850, 1500], [2600, 1000], [1200, 620]
-    ];
-    covers.forEach(c => {
-      g.strokeStyle = "rgba(88,78,58,.4)";
-      g.lineWidth = 1.2;
-      g.beginPath(); g.arc(c[0], c[1], 3.4, 0, Math.PI * 2); g.stroke();
-      g.strokeStyle = "rgba(88,78,58,.25)";
-      g.lineWidth = 0.7;
-      g.beginPath(); g.arc(c[0], c[1], 2.1, 0, Math.PI * 2); g.stroke();
-      g.beginPath(); g.moveTo(c[0] - 2.1, c[1]); g.lineTo(c[0] + 2.1, c[1]); g.stroke();
+    // 井盖：沿主干道自动撒点
+    (D.ROADS || []).forEach(r => {
+      if (!r.pts || r.pts.length < 2) return;
+      const path = measureRoadPath(r.pts);
+      if (!path.total) return;
+      const count = r.major ? Math.max(2, Math.floor(path.total / 340)) : 0;
+      for (let i = 0; i < count; i++) {
+        const p = pointAlong(path, (i + 0.5) / count);
+        const off = (rnd() - 0.5) * roadDrawW(r) * 0.55;
+        const nx = -Math.sin(p.angle), ny = Math.cos(p.angle);
+        const x = p.x + nx * off, y = p.y + ny * off;
+        if (isWater(x, y)) continue;
+        g.strokeStyle = "rgba(88,78,58,.4)";
+        g.lineWidth = 1.2;
+        g.beginPath(); g.arc(x, y, 3.4, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = "rgba(88,78,58,.25)";
+        g.lineWidth = 0.7;
+        g.beginPath(); g.arc(x, y, 2.1, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.moveTo(x - 2.1, y); g.lineTo(x + 2.1, y); g.stroke();
+      }
     });
 
     // 公园草斑
-    (D.PARKS || []).forEach((p, pi) => {
+    (D.PARKS || []).forEach(p => {
       if (p.id === "ersha" || p.id === "shamian") return;
       const n = p.type === "mountain" ? 90 : 40;
       for (let i = 0; i < n; i++) {
@@ -349,31 +908,40 @@
       }
     });
 
-    // 珠江水波高光（沿河道采样）
-    for (let i = 0; i < 260; i++) {
-      const x = 120 + rnd() * (W - 240);
-      const top = riverTop(x), bottom = riverBottom(x);
-      const y = top + 6 + rnd() * Math.max(8, bottom - top - 12);
+    // 珠江水波高光：沿折线河道法向撒点，沿切线画短高光
+    const geo = ensureRiverGeometry();
+    const samples = geo.main.samples;
+    for (let i = 0; i < 280; i++) {
+      const s = samples[Math.floor(rnd() * samples.length)];
+      const lateral = (rnd() * 2 - 1) * 0.82 * s.halfW;
+      const x = s.x + s.nx * lateral;
+      const y = s.y + s.ny * lateral;
+      g.save();
+      g.translate(x, y);
+      g.rotate(Math.atan2(s.ty, s.tx));
       g.strokeStyle = `rgba(238,244,236,${0.1 + rnd() * 0.14})`;
       g.lineWidth = 0.9;
       g.beginPath();
-      g.moveTo(x, y);
-      g.quadraticCurveTo(x + 6, y - 1.6, x + 12 + rnd() * 10, y);
+      g.moveTo(0, 0);
+      g.quadraticCurveTo(6, -1.6, 12 + rnd() * 10, 0);
       g.stroke();
+      g.restore();
     }
 
-    // 桥面砖缝（横向刻线，贯穿河面）
-    (D.BRIDGES || []).forEach(b => {
-      if (!b || !b.x) return;
-      const top = riverTop(b.x) - 4, bottom = riverBottom(b.x) + 4;
+    // 桥面砖缝（横向刻线，沿桥轴旋转）
+    ensureBridgeGeometry().forEach(b => {
+      g.save();
+      g.translate(b.cx, b.cy);
+      g.rotate(b.canvasAngle);
       g.strokeStyle = "rgba(96,84,62,.2)";
       g.lineWidth = 0.8;
-      for (let y = top + 6; y < bottom; y += 9) {
+      for (let x = -b.len / 2 + 6; x < b.len / 2; x += 9) {
         g.beginPath();
-        g.moveTo(b.x - b.w / 2 + 4, y);
-        g.lineTo(b.x + b.w / 2 - 4, y);
+        g.moveTo(x, -b.deckW / 2 + 4);
+        g.lineTo(x, b.deckW / 2 - 4);
         g.stroke();
       }
+      g.restore();
     });
 
     g.restore();
@@ -456,51 +1024,203 @@
   // ---------------------------------------------------------
   // Urban texture
   // ---------------------------------------------------------
-  function drawUrban(g) {
-    const regions = [
-      { x: 14, y: 410, w: 890, h: 680, density: 0.88, style: "old", seed: 11, sx: 72, sy: 57 },
-      { x: 900, y: 360, w: 545, h: 745, density: 0.86, style: "old", seed: 12, sx: 70, sy: 55 },
-      { x: 1440, y: 355, w: 1190, h: 700, density: 0.79, style: "modern", seed: 13, sx: 86, sy: 64 },
-      { x: 2600, y: 290, w: 590, h: 780, density: 0.66, style: "mixed", seed: 14, sx: 86, sy: 67 },
-      { x: 330, y: 1340, w: 900, h: 735, density: 0.78, style: "old", seed: 15, sx: 76, sy: 61 },
-      { x: 1220, y: 1335, w: 1000, h: 780, density: 0.73, style: "mixed", seed: 16, sx: 84, sy: 66 },
-      { x: 2200, y: 1330, w: 920, h: 780, density: 0.64, style: "modern", seed: 17, sx: 93, sy: 71 },
-      { x: 530, y: 2015, w: 2300, h: 160, density: 0.58, style: "mixed", seed: 18, sx: 88, sy: 64 }
+  // 城市肌理：不再用固定分区矩形，改为按「街区距离 + 片区风格」铺满陆地。
+  // 老城连排低层 / 天河珠江新城高层 / 石牌等城中村握手楼 / 沙面低层（沙面在岛屿层绘制）。
+  const VILLAGE_ZONES = [
+    // 2015–2017 仍在的城中村（真实位置；半径世界单位）
+    { name: "石牌村", lat: 23.1335, lng: 113.3345, r: 78 },
+    { name: "冼村", lat: 23.1240, lng: 113.3330, r: 52 },
+    { name: "杨箕村", lat: 23.1270, lng: 113.3010, r: 44 },
+    { name: "客村", lat: 23.0990, lng: 113.3170, r: 55 },
+    { name: "康乐村", lat: 23.0870, lng: 113.3000, r: 62 },
+    { name: "员村", lat: 23.1130, lng: 113.3550, r: 66 }
+  ];
+  let villageZones = null;
+
+  function projectLatLng(lat, lng, fallbackX, fallbackY) {
+    if (GEO && typeof GEO.project === "function") {
+      const p = GEO.project(lat, lng);
+      return { x: p.x, y: p.y };
+    }
+    return { x: fallbackX, y: fallbackY };
+  }
+
+  function getVillageZones() {
+    if (villageZones) return villageZones;
+    villageZones = VILLAGE_ZONES.map(z => {
+      const p = projectLatLng(z.lat, z.lng, (z.lng - 113.19) / 0.209 * W, (23.192 - z.lat) / 0.132 * H);
+      return { name: z.name, x: p.x, y: p.y, r: z.r };
+    });
+    return villageZones;
+  }
+
+  function villageZoneAt(x, y) {
+    const zones = getVillageZones();
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if ((x - z.x) ** 2 + (y - z.y) ** 2 <= z.r * z.r) return z;
+    }
+    return null;
+  }
+
+  function insideAnyPark(x, y, pad) {
+    const extra = pad || 0;
+    for (let i = 0; i < D.PARKS.length; i++) {
+      const p = D.PARKS[i];
+      if (p.id === "ersha" || p.id === "shamian") continue;
+      const dx = (x - p.x) / (p.rx + extra);
+      const dy = (y - p.y) / (p.ry + extra);
+      if (dx * dx + dy * dy <= 1) return true;
+    }
+    return false;
+  }
+
+  // 片区风格：old 老城连排 / modern 天河高层 / mixed 海珠混合 / village 握手楼
+  function districtLabelAt(x, y) {
+    if (Array.isArray(D.DISTRICTS_AT)) {
+      const z = D.DISTRICTS_AT.find(entry => {
+        try { return entry.test(x, y); } catch (e) { return false; }
+      });
+      if (z) return z.label || z.id || "";
+    }
+    let best = null;
+    (D.DISTRICTS || []).forEach(d => {
+      const dd = (x - d.x) ** 2 + (y - d.y) ** 2;
+      if (!best || dd < best.d) best = { d: dd, d };
+    });
+    return best ? best.d.name : "";
+  }
+
+  function urbanStyleAt(x, y) {
+    if (villageZoneAt(x, y)) return "village";
+    const label = districtLabelAt(x, y);
+    if (label.indexOf("天河") >= 0 || label.indexOf("黄埔") >= 0 || label.indexOf("珠江新城") >= 0) return "modern";
+    if (label.indexOf("海珠") >= 0) return "mixed";
+    if (label.indexOf("白云") >= 0) return "mixed";
+    return "old";
+  }
+
+  function nearBridgeDeck(x, y, pad) {
+    const geos = ensureBridgeGeometry();
+    for (let i = 0; i < geos.length; i++) {
+      const b = geos[i];
+      const lx = (x - b.cx) * b.ux + (y - b.cy) * b.uy;
+      const ly = (x - b.cx) * b.vx + (y - b.cy) * b.vy;
+      if (Math.abs(lx) <= b.len / 2 + (pad || 0) && Math.abs(ly) <= b.deckW / 2 + (pad || 0)) return true;
+    }
+    return false;
+  }
+
+  // 建筑矩形与桥面/桥头引道相交（四角+中心采样）
+  function rectNearBridgeDeck(x, y, w, h, pad) {
+    const probes = [
+      [x + w / 2, y + h / 2],
+      [x, y], [x + w, y], [x, y + h], [x + w, y + h],
+      [x + w / 2, y], [x + w / 2, y + h], [x, y + h / 2], [x + w, y + h / 2]
     ];
-    regions.forEach(r => drawUrbanRegion(g, r));
+    for (let i = 0; i < probes.length; i++) {
+      if (nearBridgeDeck(probes[i][0], probes[i][1], pad)) return true;
+    }
+    return false;
+  }
 
-    // dense urban village texture around Shipai
-    drawShipaiTexture(g);
+  // 建筑矩形触碰江心洲
+  function rectTouchesIsland(x, y, w, h) {
+    const probes = [
+      [x + w / 2, y + h / 2],
+      [x, y], [x + w, y], [x, y + h], [x + w, y + h]
+    ];
+    for (let i = 0; i < probes.length; i++) {
+      if (islandAt(probes[i][0], probes[i][1])) return true;
+    }
+    return false;
+  }
 
-    // pocket parks, planted courtyards and small community gardens
+  function drawUrban(g) {
+    const rnd = mulberry32(20240618);
+    const STEP_X = 58;
+    const STEP_Y = 48;
+    for (let gy = 60; gy < H - 60; gy += STEP_Y) {
+      for (let gx = 56; gx < W - 56; gx += STEP_X) {
+        const cx = gx + (rnd() - 0.5) * 12;
+        const cy = gy + (rnd() - 0.5) * 10;
+        const gate = rnd();
+        if (isWater(cx, cy)) continue;
+        if (islandAt(cx, cy)) continue;
+        if (insideAnyPark(cx, cy, 6)) continue;
+        const style = urbanStyleAt(cx, cy);
+        if (style === "village") continue; // 城中村单独密排
+        const accept = style === "modern" ? 0.62 : style === "mixed" ? 0.76 : 0.86;
+        if (gate > accept) continue;
+        const w = STEP_X * (0.62 + rnd() * 0.34);
+        const h = STEP_Y * (0.62 + rnd() * 0.32);
+        const bx = cx - w / 2;
+        const by = cy - h / 2;
+        // 桥面 / 桥头引道全部留空，保证过江可走
+        if (rectNearBridgeDeck(bx, by, w, h, 30)) continue;
+        if (rectTouchesIsland(bx, by, w, h)) continue;
+        drawCityBlock(g, bx, by, w, h, rnd, style);
+        if (rnd() < 0.14) drawTree(g, cx + w * 0.55, cy, 3.2 + rnd() * 2, rnd);
+      }
+    }
+
+    // 城中村：密排握手楼 + 一线天巷道
+    getVillageZones().forEach(zone => {
+      const zrnd = mulberry32(9100 + Math.round(zone.x));
+      for (let gy = zone.y - zone.r; gy <= zone.y + zone.r; gy += 11) {
+        for (let gx = zone.x - zone.r * 1.25; gx <= zone.x + zone.r * 1.25; gx += 12) {
+          if ((gx - zone.x) ** 2 + (gy - zone.y) ** 2 > zone.r * zone.r * 1.2) continue;
+          if (zrnd() > 0.82) continue;
+          if (isWater(gx, gy)) continue;
+          drawVillageBlock(g, gx + (zrnd() - 0.5) * 3, gy + (zrnd() - 0.5) * 3, 7 + zrnd() * 5, 6 + zrnd() * 5, zrnd);
+        }
+      }
+      // 巷口电线
+      g.save();
+      g.strokeStyle = "rgba(55,60,51,.30)";
+      g.lineWidth = 0.55;
+      for (let i = 0; i < 3; i++) {
+        g.beginPath();
+        g.moveTo(zone.x - zone.r * 0.9, zone.y - zone.r * 0.5 + i * 12);
+        g.bezierCurveTo(zone.x - zone.r * 0.2, zone.y + zone.r * 0.3 + i * 8, zone.x + zone.r * 0.3, zone.y - zone.r * 0.4 + i * 10, zone.x + zone.r * 0.95, zone.y + zone.r * 0.35 + i * 6);
+        g.stroke();
+      }
+      g.restore();
+    });
+
     drawPocketGreens(g);
 
     // scattered street trees
-    const rnd = mulberry32(771);
+    const trnd = mulberry32(771);
     for (let i = 0; i < 220; i++) {
-      const x = 50 + rnd() * (W - 100);
-      const y = 380 + rnd() * 1600;
-      if (isWater(x, y)) continue;
-      if (rnd() > 0.37) continue;
-      drawTree(g, x, y, 4 + rnd() * 3.2, rnd);
+      const x = 50 + trnd() * (W - 100);
+      const y = 300 + trnd() * (H - 420);
+      if (isWater(x, y) || insideAnyPark(x, y, 0)) continue;
+      if (trnd() > 0.34) continue;
+      drawTree(g, x, y, 4 + trnd() * 3.2, trnd);
     }
   }
 
-  function drawUrbanRegion(g, region) {
-    const rnd = mulberry32(region.seed);
-    const stepX = region.sx;
-    const stepY = region.sy;
-    for (let gy = region.y; gy < region.y + region.h; gy += stepY) {
-      for (let gx = region.x; gx < region.x + region.w; gx += stepX) {
-        if (rnd() > region.density) continue;
-        const x = gx + (rnd() - 0.5) * 17;
-        const y = gy + (rnd() - 0.5) * 13;
-        const w = stepX * (0.57 + rnd() * 0.31);
-        const h = stepY * (0.58 + rnd() * 0.3);
-        if (x + w > region.x + region.w + 30 || y + h > region.y + region.h + 20) continue;
-        drawCityBlock(g, x, y, w, h, rnd, region.style);
-        if (rnd() < 0.16) drawTree(g, x + w + 8, y + h * 0.3, 3.2 + rnd() * 2.2, rnd);
-      }
+  // 握手楼：小体量、奶油/灰砖色、紧贴巷道
+  function drawVillageBlock(g, x, y, w, h, rnd) {
+    buildingColliders.push({ x, y, w, h, tag: "village" });
+    g.fillStyle = `rgba(${118 + Math.floor(rnd() * 40)},${112 + Math.floor(rnd() * 34)},${88 + Math.floor(rnd() * 28)},.7)`;
+    g.fillRect(x + 1.4, y + 1.4, w, h);
+    g.fillStyle = ["#cbbba3", "#c3b39c", "#d4c7b2", "#b8ad99"][Math.floor(rnd() * 4)];
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = "rgba(90,75,51,.2)";
+    g.lineWidth = 0.5;
+    g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    if (rnd() < 0.28) {
+      g.fillStyle = "rgba(154,65,47,.4)";
+      g.fillRect(x + 1.4, y + 0.8, w * 0.4, 1.4);
+    }
+    // 天台水塔 / 晾衣杆
+    if (rnd() < 0.3) {
+      g.fillStyle = "rgba(124,132,120,.55)";
+      g.beginPath();
+      g.arc(x + w * (0.3 + rnd() * 0.4), y + h * (0.3 + rnd() * 0.4), 1.1, 0, Math.PI * 2);
+      g.fill();
     }
   }
 
@@ -581,17 +1301,40 @@
   }
 
   function drawPocketGreens(g) {
-    const pockets = [
-      [1265, 1065, 35, 22], [1450, 984, 27, 18], [870, 1538, 39, 25],
-      [1600, 1805, 44, 26], [2200, 1805, 50, 30], [2660, 1880, 45, 27],
-      [610, 702, 28, 19], [1158, 628, 30, 17], [2920, 730, 37, 28],
-      [1960, 1935, 42, 23], [1040, 1930, 38, 21], [1530, 1338, 24, 13],
-      [2350, 760, 25, 17], [720, 1338, 25, 15]
-    ];
     const rnd = mulberry32(50231);
-    pockets.forEach((p, i) => {
+    const spots = [];
+    (D.PARKS || []).forEach(p => {
+      if (p.id === "ersha" || p.id === "shamian" || p.type === "mountain") return;
+      for (let k = 0; k < 2; k++) {
+        const a = rnd() * Math.PI * 2;
+        spots.push({
+          x: p.x + Math.cos(a) * p.rx * 1.16,
+          y: p.y + Math.sin(a) * p.ry * 1.1,
+          rx: 24 + rnd() * 22,
+          ry: 14 + rnd() * 12
+        });
+      }
+    });
+    (D.ROADS || []).forEach(r => {
+      if (!r.major) return;
+      const path = measureRoadPath(r.pts);
+      for (let k = 0; k < 2; k++) {
+        if (rnd() > 0.5) continue;
+        const pt = pointAlong(path, 0.18 + rnd() * 0.64);
+        const nx = -Math.sin(pt.angle), ny = Math.cos(pt.angle);
+        const off = roadDrawW(r) / 2 + 16 + rnd() * 14;
+        spots.push({ x: pt.x + nx * off, y: pt.y + ny * off, rx: 15 + rnd() * 13, ry: 9 + rnd() * 8 });
+      }
+    });
+    const placed = [];
+    spots.forEach(s => {
+      if (isWater(s.x, s.y)) return;
+      if (insideAnyPark(s.x, s.y, 2)) return;
+      if (villageZoneAt(s.x, s.y)) return;
+      if (placed.some(q => (q.x - s.x) ** 2 + (q.y - s.y) ** 2 < 88 * 88)) return;
+      placed.push(s);
       g.save();
-      smoothBlob(g, p[0], p[1], p[2], p[3], 8800 + i, 18);
+      smoothBlob(g, s.x, s.y, s.rx, s.ry, 8800 + placed.length, 18);
       g.fillStyle = "rgba(143,164,133,.72)";
       g.fill();
       g.strokeStyle = "rgba(92,117,84,.35)";
@@ -599,49 +1342,11 @@
       g.stroke();
       for (let j = 0; j < 7; j++) {
         const a = rnd() * Math.PI * 2;
-        const r = Math.sqrt(rnd()) * 0.8;
-        drawTree(g, p[0] + Math.cos(a) * p[2] * r, p[1] + Math.sin(a) * p[3] * r, 2.2 + rnd() * 2.4, rnd);
+        const rr = Math.sqrt(rnd()) * 0.8;
+        drawTree(g, s.x + Math.cos(a) * s.rx * rr, s.y + Math.sin(a) * s.ry * rr, 2.2 + rnd() * 2.4, rnd);
       }
       g.restore();
     });
-  }
-
-  function drawShipaiTexture(g) {
-    const rnd = mulberry32(31415);
-    g.save();
-    // warm shadow under the dense village
-    g.fillStyle = "rgba(76,68,48,.1)";
-    g.beginPath(); g.ellipse(1610, 690, 160, 92, 0.06, 0, Math.PI * 2); g.fill();
-    for (let row = 0; row < 9; row++) {
-      for (let col = 0; col < 14; col++) {
-        if (rnd() < 0.12) continue;
-        const x = 1478 + col * 20 + (rnd() - 0.5) * 5;
-        const y = 614 + row * 19 + (rnd() - 0.5) * 4;
-        const w = 11 + rnd() * 8;
-        const h = 9 + rnd() * 8;
-        buildingColliders.push({ x, y, w, h, tag: "village" });
-        g.fillStyle = `rgba(${118 + Math.floor(rnd() * 48)},${113 + Math.floor(rnd() * 38)},${89 + Math.floor(rnd() * 30)},.7)`;
-        g.fillRect(x + 1.5, y + 1.5, w, h);
-        g.fillStyle = ["#cbbba3", "#c3b39c", "#d4c7b2", "#b8ad99"][Math.floor(rnd() * 4)];
-        g.fillRect(x, y, w, h);
-        g.strokeStyle = "rgba(90,75,51,.2)";
-        g.lineWidth = 0.5;
-        g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-        if (rnd() < 0.25) {
-          g.fillStyle = "rgba(154,65,47,.4)";
-          g.fillRect(x + 2, y + 1, w * 0.38, 1.5);
-        }
-      }
-    }
-    // cable webs across alley
-    g.strokeStyle = "rgba(55,60,51,.32)";
-    g.lineWidth = 0.55;
-    g.beginPath();
-    g.moveTo(1500, 610); g.bezierCurveTo(1570, 650, 1640, 640, 1734, 700);
-    g.moveTo(1510, 752); g.bezierCurveTo(1580, 700, 1660, 730, 1744, 670);
-    g.moveTo(1470, 690); g.bezierCurveTo(1560, 680, 1670, 710, 1750, 680);
-    g.stroke();
-    g.restore();
   }
 
   // ---------------------------------------------------------
@@ -650,7 +1355,8 @@
   function drawParks(g) {
     const rnd = mulberry32(441);
     for (const p of D.PARKS) {
-      if (p.id === "ersha") continue;
+      // 沙面 / 二沙岛等沙洲由 drawIslands 用多边形绘制，公园层跳过
+      if (p.id === "ersha" || p.id === "shamian") continue;
       drawPark(g, p, rnd);
     }
   }
@@ -879,62 +1585,203 @@
     g.restore();
   }
 
-  function drawIslands(g) {
-    const p = D.PARKS.find(x => x.id === "ersha");
-    if (!p) return;
-    const rnd = mulberry32(9182);
-    g.save();
-    g.fillStyle = "rgba(37,77,75,.22)";
-    smoothBlob(g, p.x + 3, p.y + 6, p.rx, p.ry, 77, 28);
-    g.fill();
-    g.fillStyle = "#b7c0a7";
-    smoothBlob(g, p.x, p.y, p.rx, p.ry, 77, 28);
-    g.fill();
-    g.strokeStyle = "rgba(238,229,208,.7)";
-    g.lineWidth = 2.4;
-    g.stroke();
-    g.strokeStyle = "rgba(247,240,224,.48)";
-    g.lineWidth = 2;
+  function drawIslandPath(g, pts) {
     g.beginPath();
-    g.moveTo(p.x - p.rx * 0.85, p.y + 2);
-    g.quadraticCurveTo(p.x, p.y - 12, p.x + p.rx * 0.8, p.y + 3);
-    g.stroke();
-    for (let i = 0; i < 28; i++) {
-      const a = rnd() * Math.PI * 2;
-      const r = Math.sqrt(rnd()) * 0.82;
-      drawTree(g, p.x + Math.cos(a) * p.rx * r, p.y + Math.sin(a) * p.ry * r, 2.4 + rnd() * 2.5, rnd);
-    }
-    g.fillStyle = "rgba(145,91,68,.55)";
-    g.fillRect(p.x - 58, p.y - 5, 17, 8);
-    g.fillRect(p.x + 35, p.y - 9, 21, 9);
-    g.fillStyle = "rgba(60,82,64,.48)";
-    g.font = '500 8px "Songti SC","SimSun",serif';
-    g.textAlign = "center";
-    g.fillText("二沙岛", p.x, p.y + p.ry + 13);
-    g.restore();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.closePath();
+  }
+
+  // 江心洲：由 D.RIVER.islands 多边形覆盖水面（沙面 / 二沙岛 / 海心沙）
+  function drawIslands(g) {
+    const geo = ensureRiverGeometry();
+    const rnd = mulberry32(9182);
+    geo.islands.forEach(isl => {
+      const pts = isl.pts;
+      const id = String(isl.id || "");
+      const name = isl.name || "";
+      const isShamian = id.indexOf("shamian") >= 0 || name.indexOf("沙面") >= 0;
+      const isHaixinsha = id.indexOf("haixinsha") >= 0 || name.indexOf("海心沙") >= 0;
+      let xs = 0, ys = 0;
+      pts.forEach(p => { xs += p[0]; ys += p[1]; });
+      const cx = xs / pts.length, cy = ys / pts.length;
+      g.save();
+      // 沙洲投影阴影
+      g.save();
+      g.translate(3, 6);
+      drawIslandPath(g, pts);
+      g.fillStyle = "rgba(37,77,75,.20)";
+      g.fill();
+      g.restore();
+      // 岛缘水线：真实沙基涌等窄水道示意（描边一半被陆地覆盖，只留外侧水环）
+      drawIslandPath(g, pts);
+      g.strokeStyle = "rgba(108,152,148,.95)";
+      g.lineWidth = 6;
+      g.stroke();
+      // 陆地底色
+      drawIslandPath(g, pts);
+      if (isShamian) {
+        const grad = g.createLinearGradient(cx, cy - 60, cx, cy + 60);
+        grad.addColorStop(0, "#d9cdb2");
+        grad.addColorStop(1, "#c9bda3");
+        g.fillStyle = grad;
+      } else if (isHaixinsha) {
+        g.fillStyle = "#ded5bd";
+      } else {
+        const grad = g.createRadialGradient(cx - 40, cy - 20, 5, cx, cy, 200);
+        grad.addColorStop(0, "#b7c0a7");
+        grad.addColorStop(1, "#9daf94");
+        g.fillStyle = grad;
+      }
+      g.fill();
+      g.strokeStyle = "rgba(238,229,208,.75)";
+      g.lineWidth = 2.2;
+      g.stroke();
+
+      // 岛内细节（裁剪在岛形内）
+      g.save();
+      drawIslandPath(g, pts);
+      g.clip();
+      if (isShamian) {
+        // 沙面：2–3 层欧式建筑群 + 榕树 + 江边步道
+        for (let gy = cy - 42; gy <= cy + 42; gy += 15) {
+          for (let gx = cx - 100; gx <= cx + 100; gx += 19) {
+            if (rnd() > 0.68) continue;
+            const bx = gx + (rnd() - 0.5) * 5;
+            const by = gy + (rnd() - 0.5) * 4;
+            const w = 9 + rnd() * 6, h = 8 + rnd() * 5;
+            g.fillStyle = ["#e2d3b6", "#d8c3a2", "#e8dcc4", "#ddcdb0"][Math.floor(rnd() * 4)];
+            g.fillRect(bx, by, w, h);
+            g.strokeStyle = "rgba(112,95,68,.32)";
+            g.lineWidth = 0.5;
+            g.strokeRect(bx + 0.4, by + 0.4, w - 0.8, h - 0.8);
+            if (rnd() < 0.3) {
+              g.fillStyle = "rgba(169,80,58,.5)";
+              g.fillRect(bx + 1, by + 0.8, w * 0.6, 1.3);
+            }
+          }
+        }
+        for (let i = 0; i < 16; i++) {
+          drawTree(g, cx - 115 + rnd() * 230, cy - 50 + rnd() * 100, 4 + rnd() * 4, rnd);
+        }
+        g.strokeStyle = "rgba(244,236,216,.55)";
+        g.lineWidth = 2.6;
+        g.beginPath();
+        g.moveTo(cx - 115, cy + 42);
+        g.quadraticCurveTo(cx, cy + 54, cx + 112, cy + 38);
+        g.stroke();
+      } else if (isHaixinsha) {
+        // 海心沙：看台环 + 两片帆棚 + 旗列
+        g.strokeStyle = "rgba(150,140,116,.45)";
+        g.lineWidth = 1;
+        for (let i = 1; i <= 3; i++) {
+          g.beginPath();
+          g.ellipse(cx, cy, 44 - i * 8, 22 - i * 4, -0.05, 0, Math.PI * 2);
+          g.stroke();
+        }
+        g.fillStyle = "rgba(236,228,208,.9)";
+        [[-30, -3, -16, -20, 2, -5], [6, -4, 14, -18, 26, -2]].forEach(s => {
+          g.beginPath();
+          g.moveTo(cx + s[0], cy + s[1]);
+          g.quadraticCurveTo(cx + (s[0] + s[2]) / 2 + 2, cy + s[3] - 2, cx + s[4], cy + s[5]);
+          g.lineTo(cx + s[0] + 3, cy + s[1] + 1);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = "rgba(118,128,112,.5)";
+          g.lineWidth = 0.5;
+          g.stroke();
+        });
+        for (let i = 0; i < 10; i++) {
+          g.fillStyle = ["#b5543f", "#d1a54d", "#5f8778", "#6d8496"][i % 4];
+          g.fillRect(cx - 50 + i * 11, cy + 30, 4, 2.6);
+        }
+      } else {
+        // 二沙岛：绿地公园 + 环岛路 + 场馆体量
+        g.strokeStyle = "rgba(247,240,224,.5)";
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(cx - 160, cy + 4);
+        g.quadraticCurveTo(cx, cy - 18, cx + 158, cy + 3);
+        g.stroke();
+        for (let i = 0; i < 34; i++) {
+          drawTree(g, cx - 160 + rnd() * 320, cy - 34 + rnd() * 70, 2.4 + rnd() * 2.6, rnd);
+        }
+        g.fillStyle = "rgba(214,206,186,.9)";
+        g.fillRect(cx - 58, cy - 8, 26, 12);
+        g.fillRect(cx + 34, cy - 10, 30, 13);
+        g.strokeStyle = "rgba(110,100,78,.4)";
+        g.lineWidth = 0.6;
+        g.strokeRect(cx - 58, cy - 8, 26, 12);
+        g.strokeRect(cx + 34, cy - 10, 30, 13);
+      }
+      g.restore();
+
+      // 岛名
+      g.fillStyle = "rgba(60,82,64,.5)";
+      g.font = '500 8px "Songti SC","SimSun",serif';
+      g.textAlign = "center";
+      g.fillText(name || "二沙岛", cx, cy + 52);
+      g.restore();
+    });
   }
 
   // ---------------------------------------------------------
   // Roads
   // ---------------------------------------------------------
+  // 道路视觉宽度：新数据里 D.ROADS[].w 是「真实米 × 0.1496」世界单位（≈1.8–6），
+  // 乘回 ≈6.7 的系数以保持旧手绘风的道路粗细；旧数据 w 本就是视觉宽度。
+  function roadDrawW(r) {
+    if (!r) return 14;
+    let w = finiteNumber(r.w, 4);
+    if (w < 9) w = clamp(w * ROAD_VISUAL_SCALE, 8, 38);
+    else w = clamp(w, 6, 44);
+    return w * (r.major ? 1 : 0.9);
+  }
+
+  let roadLabelCache = null;
+  function roadLabels() {
+    if (roadLabelCache) return roadLabelCache;
+    const list = [];
+    (D.ROADS || []).forEach((r, i) => {
+      if (!r.name || !Array.isArray(r.pts) || r.pts.length < 2) return;
+      const path = measureRoadPath(r.pts);
+      if (!path.total) return;
+      for (let k = 0; k < 4; k++) {
+        const frac = 0.26 + ((i * 31 + k * 23) % 48) / 100;
+        const p = pointAlong(path, frac);
+        if (isWater(p.x, p.y)) continue;
+        let a = p.angle;
+        if (a > Math.PI / 2) a -= Math.PI;
+        else if (a < -Math.PI / 2) a += Math.PI;
+        list.push({ text: r.name, x: p.x, y: p.y, a });
+        break;
+      }
+    });
+    roadLabelCache = list;
+    return list;
+  }
+
   function drawRoads(g) {
     g.save();
     g.lineCap = "round";
     g.lineJoin = "round";
     // minor lanes
     D.MINOR_LANES.forEach(lane => {
+      if (!lane || !lane.pts || lane.pts.length < 2) return;
+      const lw = finiteNumber(lane.w, 6);
       line(g, lane.pts);
       g.strokeStyle = "rgba(115,103,79,.15)";
-      g.lineWidth = lane.w + 2.6;
+      g.lineWidth = lw + 2.6;
       g.stroke();
       line(g, lane.pts);
       g.strokeStyle = "rgba(246,239,224,.7)";
-      g.lineWidth = lane.w;
+      g.lineWidth = lw;
       g.stroke();
     });
     // all named roads, quiet outer edge and light centre
     D.ROADS.forEach(r => {
-      const rw = r.w * (r.major ? 0.82 : 0.9);
+      if (!r.pts || r.pts.length < 2) return;
+      const rw = roadDrawW(r);
       line(g, r.pts);
       g.strokeStyle = "rgba(111,99,76,.17)";
       g.lineWidth = rw + 4;
@@ -957,30 +1804,11 @@
       }
     });
 
-    // main road labels
-    const labels = [
-      { text: "环市路", x: 1135, y: 603, a: -0.02 },
-      { text: "中山路", x: 1570, y: 795, a: -0.03 },
-      { text: "沿江路", x: 2180, y: 1080, a: -0.02 },
-      { text: "天河路", x: 2310, y: 674, a: -0.01 },
-      { text: "黄埔大道", x: 2610, y: 987, a: -0.02 },
-      { text: "解放路", x: 949, y: 664, a: 1.53 },
-      { text: "广州大道", x: 1726, y: 450, a: 1.53 },
-      { text: "猎德大道", x: 2252, y: 680, a: 1.56 },
-      { text: "科韵路", x: 2790, y: 550, a: 1.55 },
-      { text: "新港路", x: 1870, y: 1472, a: -0.03 },
-      { text: "江南大道", x: 1262, y: 1760, a: 1.53 },
-      { text: "滨江路", x: 1380, y: 1124, a: -0.02 },
-      { text: "阅江路", x: 2180, y: 1372, a: -0.01 },
-      { text: "花城大道", x: 2070, y: 947, a: 0.01 },
-      { text: "同福路", x: 1270, y: 1448, a: 0.08 },
-      { text: "恩宁路", x: 790, y: 1000, a: -0.03 },
-      { text: "体育西路", x: 1978, y: 812, a: 1.55 }
-    ];
+    // 路名标签：沿 D.ROADS 折线自动取点，文字方向跟随道路走向
     g.font = '500 8px "PingFang SC","Microsoft YaHei",sans-serif';
     g.textAlign = "center";
     g.textBaseline = "middle";
-    labels.forEach(l => {
+    roadLabels().forEach(l => {
       g.save();
       g.translate(l.x, l.y);
       g.rotate(l.a);
@@ -999,84 +1827,122 @@
   // ---------------------------------------------------------
   function drawRiver(g) {
     const rnd = mulberry32(5511);
+    const geo = ensureRiverGeometry();
+    const main = geo.main;
     g.save();
 
-    // bank shadow
+    // 河岸投影阴影
     riverPath(g, 13);
     g.strokeStyle = "rgba(77,108,99,.18)";
     g.lineWidth = 18;
     g.stroke();
 
+    // 河面渐变：按整条河道南北跨度取纵向渐变（适配折线走向）
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    main.samples.forEach(s => {
+      yMin = Math.min(yMin, s.y - s.halfW);
+      yMax = Math.max(yMax, s.y + s.halfW);
+    });
     riverPath(g);
     g.save();
     g.clip();
-    const grad = g.createLinearGradient(0, riverTop(1500) - 20, 0, riverBottom(1500) + 20);
+    const grad = g.createLinearGradient(0, yMin - 20, 0, yMax + 20);
     grad.addColorStop(0, "#99bdb5");
     grad.addColorStop(0.25, RIVER_LIGHT);
     grad.addColorStop(0.56, "#78a4a1");
     grad.addColorStop(1, RIVER_DARK);
     g.fillStyle = grad;
-    g.fillRect(0, riverTop(0) - 80, W, D.RIVER.thickness + 210);
+    g.fillRect(0, yMin - 40, W, yMax - yMin + 80);
 
-    // light on the water
-    const glow = g.createLinearGradient(0, riverTop(900), 0, riverBottom(900));
+    // 水面高光
+    const glow = g.createLinearGradient(0, yMin, 0, yMax);
     glow.addColorStop(0, "rgba(235,235,208,.15)");
     glow.addColorStop(0.4, "rgba(237,239,217,.03)");
     glow.addColorStop(1, "rgba(38,93,94,.15)");
     g.fillStyle = glow;
-    g.fillRect(0, riverTop(0), W, D.RIVER.thickness + 30);
+    g.fillRect(0, yMin - 10, W, yMax - yMin + 20);
 
-    // wave strokes
-    for (let i = 0; i < 240; i++) {
-      const x = rnd() * W;
-      const top = riverTop(x);
-      const bot = riverBottom(x);
-      const y = top + 14 + rnd() * (bot - top - 25);
-      const len = 5 + rnd() * 34;
+    // 水波（沿折线切线方向）
+    for (let i = 0; i < 260; i++) {
+      const s = main.samples[Math.floor(rnd() * main.samples.length)];
+      const lateral = (rnd() * 2 - 1) * 0.82 * s.halfW;
+      const x = s.x + s.nx * lateral;
+      const y = s.y + s.ny * lateral;
+      const len = 5 + rnd() * 30;
+      g.save();
+      g.translate(x, y);
+      g.rotate(Math.atan2(s.ty, s.tx));
       g.strokeStyle = rnd() < 0.1 ? "rgba(241,238,215,.28)" : "rgba(223,234,216,.15)";
       g.lineWidth = 0.7 + rnd() * 0.9;
       g.beginPath();
-      g.moveTo(x, y);
-      g.bezierCurveTo(x + len * 0.3, y - 1.8, x + len * 0.7, y + 1.8, x + len, y - 0.6);
+      g.moveTo(0, 0);
+      g.bezierCurveTo(len * 0.3, -1.8, len * 0.7, 1.8, len, -0.6);
       g.stroke();
+      g.restore();
     }
-    // darker band along southern side
+    // 南岸深色带
     g.fillStyle = "rgba(44,90,90,.12)";
-    for (let x = 0; x < W; x += 60) {
-      const top = riverTop(x);
-      const bot = riverBottom(x);
+    for (let i = 2; i < main.samples.length - 2; i += 6) {
+      const s = main.samples[i];
       g.beginPath();
-      g.ellipse(x + 25, bot - 23, 70, 13, 0, 0, Math.PI * 2);
+      g.ellipse(
+        s.x - s.nx * s.halfW * 0.55,
+        s.y - s.ny * s.halfW * 0.55,
+        60, 11,
+        Math.atan2(s.ty, s.tx),
+        0, Math.PI * 2
+      );
       g.fill();
     }
-    // river name
+    // 河名（沿中心线三处，方向跟随河流切线）
     g.font = '400 42px "STKaiti","KaiTi","Songti SC",serif';
     g.fillStyle = "rgba(239,238,216,.28)";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    const text = "珠  江";
-    [620, 1580, 2500].forEach(x => {
+    [0.14, 0.48, 0.82].forEach(t => {
+      const s = riverSampleAt(t);
+      if (!s) return;
       g.save();
-      g.translate(x, riverTop(x) + 60);
-      g.rotate(-0.015);
-      g.fillText(text, 0, 0);
+      g.translate(s.x, s.y);
+      g.rotate(Math.atan2(s.ty, s.tx));
+      g.fillText("珠  江", 0, 0);
       g.restore();
     });
-    g.font = '400 8px "Helvetica Neue",sans-serif';
-    g.fillStyle = "rgba(238,236,217,.27)";
-    g.fillText("P E A R L   R I V E R", 1590, riverTop(1590) + 96);
+    const midSample = riverSampleAt(0.5);
+    if (midSample) {
+      g.save();
+      g.translate(midSample.x, midSample.y + 30);
+      g.rotate(Math.atan2(midSample.ty, midSample.tx));
+      g.font = '400 8px "Helvetica Neue",sans-serif';
+      g.fillStyle = "rgba(238,236,217,.27)";
+      g.fillText("P E A R L   R I V E R", 0, 0);
+      g.restore();
+    }
     g.restore(); // clip
 
-    // bank edges
+    // 二沙岛南北航道：与主河道同色系
+    geo.channels.forEach(ch => {
+      riverBandPath(g, ch.line, 0);
+      g.fillStyle = "rgba(118,160,157,.8)";
+      g.fill();
+      riverBandPath(g, ch.line, 0);
+      g.strokeStyle = "rgba(71,97,84,.26)";
+      g.lineWidth = 1.2;
+      g.stroke();
+    });
+
+    // 河岸线
     riverPath(g);
     g.strokeStyle = "rgba(71,97,84,.55)";
     g.lineWidth = 2;
     g.stroke();
-    // shore reeds and trees
-    for (let i = 0; i < 70; i++) {
-      const x = rnd() * W;
-      const onNorth = rnd() < 0.5;
-      const y = (onNorth ? riverTop(x) : riverBottom(x)) + (onNorth ? -4 : 4);
+    // 岸边芦苇 / 小树
+    for (let i = 0; i < 80; i++) {
+      const s = main.samples[Math.floor(rnd() * main.samples.length)];
+      const sign = rnd() < 0.5 ? 1 : -1;
+      const x = s.x + s.nx * sign * (s.halfW + 4);
+      const y = s.y + s.ny * sign * (s.halfW + 4);
       if (isWater(x, y)) continue;
       g.strokeStyle = "rgba(79,100,74,.36)";
       g.lineWidth = 0.8;
@@ -1085,85 +1951,100 @@
       g.quadraticCurveTo(x + 2, y - 4, x + (rnd() - 0.5) * 7, y - 8 - rnd() * 5);
       g.stroke();
     }
-    // ripples around bridge piers
-    BRIDGES.forEach(b => {
-      const top = riverTop(b.x);
-      const bot = riverBottom(b.x);
+    // 桥墩周围涟漪
+    ensureBridgeGeometry().forEach(b => {
       g.strokeStyle = "rgba(232,238,217,.27)";
       g.lineWidth = 1;
-      [top + 35, bot - 34].forEach(y => {
+      [-0.5, 0.5].forEach(f => {
+        const px = b.cx - b.ux * b.len * f;
+        const py = b.cy - b.uy * b.len * f;
         g.beginPath();
-        g.ellipse(b.x, y, b.w * 0.8, 9, 0, 0, Math.PI * 2);
+        g.ellipse(px, py, b.deckW * 1.1, 8, b.canvasAngle, 0, Math.PI * 2);
         g.stroke();
       });
     });
     g.restore();
   }
 
+  // 跨江桥：桥轴 = data 的 angle（0–180 北起顺时针），桥长按河道宽度与桥轴倾角计算
   function drawBridges(g) {
+    const geos = ensureBridgeGeometry();
     g.save();
-    BRIDGES.forEach(b => {
-      const top = riverTop(b.x);
-      const bot = riverBottom(b.x);
-      const y0 = top - 25;
-      const y1 = bot + 25;
-      const h = y1 - y0;
-      const x = b.x - b.w / 2;
-
-      // shadow on water
+    geos.forEach(b => {
+      const L = b.len, DW = b.deckW;
+      g.save();
+      g.translate(b.cx, b.cy);
+      g.rotate(b.canvasAngle);
+      // 水面投影
       g.fillStyle = "rgba(37,69,68,.22)";
-      rr(g, x + 7, y0 + 8, b.w, h, 3);
+      rr(g, -L / 2 + 5, -DW / 2 + 6, L, DW, 3);
       g.fill();
-
-      // deck
-      rr(g, x, y0, b.w, h, 2);
+      // 桥面
+      rr(g, -L / 2, -DW / 2, L, DW, 2);
       g.fillStyle = "#e5dabf";
       g.fill();
       g.strokeStyle = "rgba(110,96,70,.42)";
       g.lineWidth = 1.1;
       g.stroke();
-
-      // road surface
+      // 车行道
+      const inset = Math.min(11, DW * 0.24);
       g.fillStyle = "#f5eddc";
-      g.fillRect(x + 13, y0, b.w - 26, h);
+      g.fillRect(-L / 2, -DW / 2 + inset, L, DW - inset * 2);
       g.strokeStyle = "rgba(121,106,80,.25)";
       g.lineWidth = 0.7;
-      g.beginPath(); g.moveTo(x + 13, y0); g.lineTo(x + 13, y1); g.stroke();
-      g.beginPath(); g.moveTo(x + b.w - 13, y0); g.lineTo(x + b.w - 13, y1); g.stroke();
-      // centre dash
+      [-1, 1].forEach(side => {
+        g.beginPath();
+        g.moveTo(-L / 2, side * (DW / 2 - inset));
+        g.lineTo(L / 2, side * (DW / 2 - inset));
+        g.stroke();
+      });
+      // 中央虚线
       g.setLineDash([7, 9]);
       g.strokeStyle = "rgba(173,144,91,.55)";
       g.lineWidth = 1;
-      g.beginPath(); g.moveTo(b.x, y0 + 4); g.lineTo(b.x, y1 - 4); g.stroke();
+      g.beginPath(); g.moveTo(-L / 2 + 4, 0); g.lineTo(L / 2 - 4, 0); g.stroke();
       g.setLineDash([]);
-
-      // railings / structure
+      // 栏杆
       g.strokeStyle = "rgba(87,78,58,.55)";
       g.lineWidth = 1.3;
-      g.beginPath(); g.moveTo(x + 2, y0 + 3); g.lineTo(x + 2, y1 - 3); g.stroke();
-      g.beginPath(); g.moveTo(x + b.w - 2, y0 + 3); g.lineTo(x + b.w - 2, y1 - 3); g.stroke();
+      [-1, 1].forEach(side => {
+        g.beginPath();
+        g.moveTo(-L / 2 + 3, side * (DW / 2 - 2));
+        g.lineTo(L / 2 - 3, side * (DW / 2 - 2));
+        g.stroke();
+      });
+      // 海珠桥钢桁架
       if (b.id === "haizhu") {
         g.strokeStyle = "rgba(96,84,62,.32)";
         g.lineWidth = 0.8;
-        for (let y = y0 + 10; y < y1 - 8; y += 19) {
-          g.beginPath(); g.moveTo(x + 4, y); g.lineTo(x + 11, y + 9); g.lineTo(x + 4, y + 18); g.stroke();
-          g.beginPath(); g.moveTo(x + b.w - 4, y); g.lineTo(x + b.w - 11, y + 9); g.lineTo(x + b.w - 4, y + 18); g.stroke();
+        for (let x = -L / 2 + 10; x < L / 2 - 8; x += 19) {
+          [-1, 1].forEach(side => {
+            const y0 = side * (DW / 2 - 2);
+            const y1 = side * (DW / 2 - 8);
+            g.beginPath();
+            g.moveTo(x, y0);
+            g.lineTo(x + 9, (y0 + y1) / 2);
+            g.lineTo(x, y1);
+            g.stroke();
+          });
         }
       }
-      // little shadow under railings
-      g.strokeStyle = "rgba(60,76,62,.15)";
-      g.lineWidth = 5;
-      g.beginPath(); g.moveTo(x + 10, y0 + 7); g.lineTo(x + 10, y1 - 7); g.stroke();
-
-      // bridge name
-      g.save();
-      g.translate(b.x + b.w / 2 + 15, (y0 + y1) / 2);
-      g.rotate(-Math.PI / 2);
-      g.font = '500 8px "Songti SC","SimSun",serif';
-      g.fillStyle = "rgba(89,79,60,.68)";
-      g.textAlign = "center";
-      g.fillText(b.name, 0, 0);
       g.restore();
+
+      // 桥名：放在桥侧面，文字沿桥轴方向
+      if (b.name) {
+        g.save();
+        g.translate(b.cx + b.vx * (DW / 2 + 12), b.cy + b.vy * (DW / 2 + 12));
+        let rot = b.canvasAngle;
+        if (rot > Math.PI / 2 || rot < -Math.PI / 2) rot += Math.PI;
+        g.rotate(rot);
+        g.font = '500 8px "Songti SC","SimSun",serif';
+        g.fillStyle = "rgba(89,79,60,.68)";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(b.name, 0, 0);
+        g.restore();
+      }
     });
     g.restore();
   }
@@ -2291,21 +3172,44 @@
       g.restore();
     });
 
-    // small neighbourhood names; the map should feel lived in, not empty
-    const neighbourhoods = [
-      ["海珠广场", 1080, 1374, -0.8], ["江南西", 1085, 1568, 0], ["客村", 1490, 1404, 0],
-      ["赤岗", 1815, 1520, 0], ["员村", 2380, 1090, 0], ["淘金", 1480, 742, -0.7],
-      ["东山口", 1372, 816, 0], ["沙园", 845, 1640, 0], ["宝岗大道", 1175, 1670, 0],
-      ["五山", 2010, 500, 0], ["广州东站", 2390, 430, 0], ["荔枝湾", 625, 930, 0.65],
-      ["海心沙", 2020, 1126, 0], ["一德路", 960, 1010, 0], ["文明路", 1115, 1000, 0],
-      ["太古仓", 940, 1398, 0], ["中大北门", 1350, 1408, 0], ["广州塔西", 1735, 1438, 0]
+    // 真实街区小字：用 GEO 把真实经纬度投影到世界坐标；旧数据环境退回旧手写坐标
+    const NEIGHBOURHOODS = [
+      ["海珠广场", 23.1148, 113.2600], ["江南西", 23.0975, 113.2685],
+      ["客村", 23.0990, 113.3149], ["赤岗", 23.0985, 113.3290],
+      ["员村", 23.1130, 113.3550], ["淘金", 23.1355, 113.2810],
+      ["东山口", 23.1265, 113.2885], ["沙园", 23.0950, 113.2545],
+      ["宝岗大道", 23.0915, 113.2670], ["五山", 23.1520, 113.3400],
+      ["广州东站", 23.1490, 113.3230], ["荔枝湾", 23.1170, 113.2350],
+      ["一德路", 23.1160, 113.2555], ["文明路", 23.1205, 113.2695],
+      ["太古仓", 23.0890, 113.2440], ["中大北门", 23.1030, 113.2985],
+      ["白鹅潭", 23.1060, 113.2350], ["天河城", 23.1325, 113.3275],
+      ["杨箕", 23.1280, 113.3020], ["昌岗", 23.0905, 113.2680],
+      ["晓港", 23.0930, 113.2760], ["芳村", 23.0950, 113.2300],
+      ["石围塘", 23.1010, 113.2285], ["黄沙", 23.1119, 113.2350]
     ];
+    const neighbourhoods = [];
+    if (GEO && typeof GEO.project === "function") {
+      NEIGHBOURHOODS.forEach(n => {
+        const p = GEO.project(n[1], n[2]);
+        neighbourhoods.push([n[0], p.x, p.y]);
+      });
+    } else {
+      neighbourhoods.push(
+        ["海珠广场", 1080, 1374], ["江南西", 1085, 1568], ["客村", 1490, 1404],
+        ["赤岗", 1815, 1520], ["员村", 2380, 1090], ["淘金", 1480, 742],
+        ["东山口", 1372, 816], ["沙园", 845, 1640], ["宝岗大道", 1175, 1670],
+        ["五山", 2010, 500], ["广州东站", 2390, 430], ["荔枝湾", 625, 930],
+        ["一德路", 960, 1010], ["文明路", 1115, 1000], ["太古仓", 940, 1398],
+        ["中大北门", 1350, 1408]
+      );
+    }
     g.save();
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.font = '500 7px "PingFang SC","Microsoft YaHei",sans-serif';
     neighbourhoods.forEach(n => {
       const x = n[1], y = n[2];
+      if (isWater(x, y)) return;
       g.strokeStyle = "rgba(247,241,228,.8)";
       g.lineWidth = 2.7;
       g.strokeText(n[0], x, y);
@@ -2321,7 +3225,7 @@
     // landmark labels
     D.LANDMARKS.forEach(lm => {
       if (!lm.name) return;
-      const ownLabel = ["village", "plaza", "tower", "expo", "gate", "mountain", "arch", "ancestral", "fiveRams", "hall", "arcade", "shamian", "cbd", "stadium", "station", "zhenhai", "cathedral", "customs", "haixinsha", "opera"];
+      const ownLabel = ["village", "plaza", "tower", "expo", "gate", "mountain", "arch", "ancestral", "fiveRams", "hall", "arcade", "shamian", "cbd", "stadium", "station", "zhenhai", "cathedral", "customs", "haixinsha", "opera", "lake", "bridge"];
       if (ownLabel.includes(lm.draw)) return;
       iconLabel(g, lm.name, lm.x, lm.y + (lm.labelY || 30), 10);
     });
@@ -2335,13 +3239,15 @@
     g.fillText("珠水云山 · 得闲饮茶", 0, 0);
     g.restore();
 
-    // river caption along bank
+    // river captions：沿新河道参数位置取点，标在北岸外侧
     g.save();
     g.font = '400 9px "Songti SC","SimSun",serif';
     g.fillStyle = "rgba(89,94,73,.48)";
-    g.fillText("白鹅潭", 300, riverTop(300) - 15);
-    g.fillText("海心沙", 1940, riverTop(1940) - 15);
-    g.fillText("琶洲", 2670, riverTop(2670) - 15);
+    [["白鹅潭", 0.045], ["沙面", 0.13], ["海心沙", 0.63], ["琶洲", 0.9]].forEach(item => {
+      const s = riverSampleAt(item[1]);
+      if (!s) return;
+      g.fillText(item[0], s.x, s.y - s.halfW - 11);
+    });
     g.restore();
   }
 
@@ -2386,8 +3292,12 @@
     }
     g.font = '400 7px "Helvetica Neue",sans-serif';
     g.fillStyle = "rgba(57,76,59,.4)";
-    // 80 world units are 40 metres at the game's 2-units-per-metre scale.
-    g.fillText("0              40 M", 0, 14);
+    // 80 世界单位对应的真实米数（按 3200 单位 = 21.4km 的地图比例换算）
+    const mapMetersW = GEO && GEO.BOX
+      ? (GEO.BOX.east - GEO.BOX.west) * 111320 * Math.cos((GEO.BOX.north + GEO.BOX.south) / 2 * Math.PI / 180)
+      : 21400;
+    const barMeters = Math.max(50, Math.round(80 / W * mapMetersW / 50) * 50);
+    g.fillText(`0              ${barMeters} M`, 0, 14);
     g.restore();
 
     // compass rose
@@ -2447,18 +3357,23 @@
       });
     }
     const people = [];
-    const seeds = [
-      [1135, 820], [1590, 715], [1975, 890], [1000, 550], [690, 1080],
-      [840, 940], [1730, 990], [2450, 1450], [560, 560], [1210, 900],
-      [650, 320], [2100, 700], [1430, 1560], [2250, 780], [2650, 1510]
-    ];
-    for (let i = 0; i < 58; i++) {
-      const s = seeds[Math.floor(rnd() * seeds.length)];
-      const x = clamp(s[0] + (rnd() - 0.5) * 300, 40, W - 40);
-      const y = clamp(s[1] + (rnd() - 0.5) * 210, 350, H - 50);
-      if (isWater(x, y)) continue;
+    for (let i = 0; i < 64; i++) {
+      let placed = null;
+      for (let attempt = 0; attempt < 10 && !placed; attempt++) {
+        const r = roadPaths[Math.floor(rnd() * roadPaths.length)];
+        const pt = pointAlong(r.path, rnd());
+        const side = rnd() < 0.5 ? 1 : -1;
+        const off = roadDrawW(r) * 0.5 + 3 + rnd() * 16;
+        const nx = -Math.sin(pt.angle), ny = Math.cos(pt.angle);
+        const x = pt.x + nx * off * side;
+        const y = pt.y + ny * off * side;
+        if (x < 30 || y < 30 || x > W - 30 || y > H - 30) continue;
+        if (isWater(x, y)) continue;
+        placed = { x, y };
+      }
+      if (!placed) continue;
       people.push({
-        x, y,
+        x: placed.x, y: placed.y,
         color: ["#4d5c4e", "#7c5948", "#5a6570", "#8a6e4d", "#4f6f62"][Math.floor(rnd() * 5)],
         phase: rnd() * Math.PI * 2,
         speed: 1.5 + rnd() * 3,
@@ -2466,11 +3381,11 @@
       });
     }
     const boats = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       boats.push({
-        x: 160 + i * 760 + rnd() * 220,
-        speed: 6 + rnd() * 9,
-        offset: (rnd() - 0.5) * 50,
+        t: 0.08 + i * 0.18 + (rnd() - 0.5) * 0.05, // 沿河道弧长参数
+        speed: 3.2 + rnd() * 3.4,                   // 世界单位/秒
+        lateral: (rnd() - 0.5) * 0.55,              // 相对半宽的横向偏移
         kind: i === 2 ? "cruise" : "ferry",
         dir: rnd() < 0.5 ? 1 : -1
       });
@@ -2498,10 +3413,12 @@
       if (c.p < 0) c.p += 1;
     });
     const boats = ambient.boats;
+    const geo = ensureRiverGeometry();
+    const riverLen = geo.main ? geo.main.total : 1;
     boats.forEach(b => {
-      b.x += b.speed * b.dir * dt;
-      if (b.x > W + 80) b.x = -80;
-      if (b.x < -80) b.x = W + 80;
+      b.t += (b.speed * b.dir * dt) / riverLen;
+      if (b.t > 1) b.t -= 1;
+      if (b.t < 0) b.t += 1;
     });
     const birds = ambient.birds;
     birds.forEach(b => {
@@ -2513,13 +3430,18 @@
   function drawAmbient(g, timeInfo, night) {
     if (!ambient) return;
     const t = ambient.time;
-    // boats (under road bridges visually, but above river)
+    // boats（沿折线河道采样，桥面附近避让）
     ambient.boats.forEach(b => {
-      const y = riverTop(b.x) + 58 + b.offset;
-      if (BRIDGES.some(br => Math.abs(b.x - br.x) < br.w / 2 + 24)) return;
+      const s = riverSampleAt(b.t);
+      if (!s) return;
+      const lateral = b.lateral * s.halfW;
+      const x = s.x + s.nx * lateral;
+      const y = s.y + s.ny * lateral;
+      if (nearBridgeDeck(x, y, 8)) return;
       g.save();
-      g.translate(b.x, y);
-      g.scale(b.dir, 1);
+      g.translate(x, y);
+      g.rotate(Math.atan2(s.ty, s.tx));
+      if (b.dir < 0) g.scale(-1, 1);
       const w = b.kind === "cruise" ? 36 : 20;
       const h = b.kind === "cruise" ? 10 : 6;
       g.fillStyle = "rgba(39,73,72,.18)";
@@ -2630,53 +3552,102 @@
   function buildNightLights() {
     const rnd = mulberry32(48011);
     nightPoints = [];
-    const regions = [
-      [0, 400, 1450, 710], [1440, 350, 1180, 720], [2600, 280, 600, 800],
-      [300, 1340, 950, 760], [1200, 1335, 1050, 790], [2180, 1320, 960, 800]
-    ];
-    for (let i = 0; i < 1100; i++) {
-      const r = regions[Math.floor(rnd() * regions.length)];
-      const x = r[0] + rnd() * r[2];
-      const y = r[1] + rnd() * r[3];
-      if (isWater(x, y)) continue;
+    // 窗户灯光：直接来自沿路网生成的城市填充建筑（按片区决定高度感/密度）
+    buildingColliders.forEach(c => {
+      if (c.tag !== "urban" && c.tag !== "village") return;
+      const density = c.tag === "village" ? 0.32 : 0.26;
+      if (rnd() > density) return;
+      const cx = c.x + c.w / 2;
+      const cy = c.y + c.h / 2;
+      const style = urbanStyleAt(cx, cy);
+      const tall = rnd() < (style === "modern" ? 0.52 : 0.2);
       nightPoints.push({
-        x, y,
-        size: 1.3 + rnd() * 2.6,
+        x: c.x + rnd() * c.w,
+        y: c.y + rnd() * c.h,
+        size: 1.3 + rnd() * 2.4,
         bright: 0.42 + rnd() * 0.58,
-        tall: rnd() < 0.28,
-        warm: rnd() < 0.18
+        tall,
+        warm: rnd() < 0.22
       });
-    }
-    // warm street lights along the main roads
-    D.ROADS.filter(r => r.major).forEach(road => {
+    });
+    // 路灯：沿主干道与次干道自动布点
+    D.ROADS.forEach(road => {
+      if (!road.pts || road.pts.length < 2) return;
       const path = measureRoadPath(road.pts);
-      const count = Math.max(3, Math.floor(path.total / 78));
+      if (!path.total) return;
+      const step = road.major ? 74 : 130;
+      const count = Math.max(2, Math.floor(path.total / step));
       for (let i = 0; i < count; i++) {
-        const pt = pointAlong(path, i / count);
+        const pt = pointAlong(path, (i + 0.5) / count);
         if (isWater(pt.x, pt.y)) continue;
-        nightPoints.push({ x: pt.x, y: pt.y, size: 1.2, bright: 0.55, lamp: true, tall: false, warm: true });
+        const side = i % 2 === 0 ? 1 : -1;
+        const off = roadDrawW(road) * 0.5 + 2.4;
+        const nx = -Math.sin(pt.angle), ny = Math.cos(pt.angle);
+        nightPoints.push({
+          x: pt.x + nx * off * side,
+          y: pt.y + ny * off * side,
+          size: 1.2, bright: 0.55, lamp: true, tall: false, warm: true
+        });
       }
     });
-    // windows on the riverfront landmark islands, a handful of brighter points
-    [[2030, 1220], [1980, 1224], [2070, 1232], [710, 1080], [1830, 1360]].forEach(p => {
-      nightPoints.push({ x: p[0], y: p[1], size: 1.7, bright: 1, lamp: false, tall: false, warm: true });
+    // 江心洲与江岸补几盏亮灯
+    ensureRiverGeometry().islands.forEach(isl => {
+      if (!isl.pts.length) return;
+      let xs = 0, ys = 0;
+      isl.pts.forEach(p => { xs += p[0]; ys += p[1]; });
+      const cx = xs / isl.pts.length;
+      const cy = ys / isl.pts.length;
+      for (let i = 0; i < 6; i++) {
+        nightPoints.push({
+          x: cx + (rnd() - 0.5) * 160,
+          y: cy + (rnd() - 0.5) * 44,
+          size: 1.6, bright: 0.9, lamp: false, tall: false, warm: true
+        });
+      }
     });
+  }
+
+  // 夜间大范围光晕：由地标数据推导（广州塔/珠江新城/会展/老城骑楼等）
+  let glowPointsCache = null;
+  function nightGlowPoints() {
+    if (glowPointsCache) return glowPointsCache;
+    const colorByDraw = {
+      tower: "rgba(245,185,108,1)",
+      cbd: "rgba(174,216,208,1)",
+      expo: "rgba(220,214,173,1)",
+      station: "rgba(245,204,133,1)",
+      arcade: "rgba(245,195,113,1)",
+      ancestral: "rgba(237,190,124,1)",
+      hall: "rgba(209,225,207,1)",
+      cathedral: "rgba(230,214,180,1)",
+      customs: "rgba(245,204,135,1)",
+      stadium: "rgba(210,222,210,1)",
+      village: "rgba(242,181,112,1)",
+      opera: "rgba(214,222,205,1)",
+      plaza: "rgba(209,225,207,1)",
+      zhenhai: "rgba(238,192,123,1)",
+      gate: "rgba(238,205,160,1)"
+    };
+    const radiusByDraw = {
+      "canton-tower": 110, cbd: 140, expo: 120, stadium: 100,
+      "zhongshan-hall": 95, "beijing-road": 80, shangxiajiu: 90,
+      station: 95, shipai: 105, huacheng: 95
+    };
+    const out = [];
+    (D.LANDMARKS || []).forEach(lm => {
+      if (!lm || !isFinite(lm.x) || !isFinite(lm.y)) return;
+      if (lm.draw === "bridge" || lm.draw === "lake" || lm.draw === "mountain") return;
+      const color = colorByDraw[lm.draw] || "rgba(238,205,150,1)";
+      const radius = radiusByDraw[lm.id] || (lm.draw === "cbd" ? 140 : 80);
+      out.push([lm.x, lm.y, radius, color]);
+    });
+    glowPointsCache = out;
+    return out;
   }
 
   function drawNightGlow(g, camera, zoom, viewW, viewH, nightAmount) {
     if (nightAmount <= 0.03) return;
-    const glowPoints = [
-      [390, 548, 95, "rgba(245,204,133,1)"],
-      [690, 800, 75, "rgba(237,190,124,1)"],
-      [810, 961, 90, "rgba(245,195,113,1)"],
-      [1188, 883, 80, "rgba(245,204,135,1)"],
-      [2035, 800, 140, "rgba(174,216,208,1)"],
-      [1835, 1240, 110, "rgba(245,185,108,1)"],
-      [2570, 1480, 120, "rgba(220,214,173,1)"],
-      [1608, 684, 105, "rgba(242,181,112,1)"],
-      [1960, 878, 95, "rgba(209,225,207,1)"],
-      [1160, 1228, 60, "rgba(238,192,123,1)"]
-    ];
+    const glowPoints = nightGlowPoints();
     g.save();
     g.globalCompositeOperation = "screen";
     glowPoints.forEach(p => {
@@ -2733,45 +3704,63 @@
 
     // green
     D.PARKS.forEach(p => {
-      if (p.id === "ersha") return;
+      if (p.id === "ersha" || p.id === "shamian") return;
       g.fillStyle = p.type === "mountain" ? "#91a484" : "#9cae91";
       g.beginPath();
       g.ellipse(p.x * sx, p.y * sy, p.rx * sx, p.ry * sy, 0, 0, Math.PI * 2);
       g.fill();
     });
 
-    // urban texture: tiny roof flecks, enough to read as a dense city
-    const urbanRnd = mulberry32(99);
-    for (let i = 0; i < 680; i++) {
-      const wx = 20 + urbanRnd() * (W - 40);
-      const wy = 300 + urbanRnd() * (H - 340);
-      if (isWater(wx, wy)) continue;
-      if (wy > 1000 && wy < 1360) continue;
-      const px = wx * sx;
-      const py = wy * sy;
-      g.fillStyle = `rgba(${113 + Math.floor(urbanRnd() * 24)},${102 + Math.floor(urbanRnd() * 22)},${82 + Math.floor(urbanRnd() * 18)},${0.11 + urbanRnd() * 0.09})`;
-      g.fillRect(px, py, 1.1 + urbanRnd() * 1.4, 0.8 + urbanRnd() * 1);
-    }
+    // urban texture：由建筑 collider 抽样，保证与主图一致
+    buildingColliders.forEach((c, i) => {
+      if (i % 3 !== 0) return;
+      const px = (c.x + c.w * 0.5) * sx;
+      const py = (c.y + c.h * 0.5) * sy;
+      g.fillStyle = c.tag === "village"
+        ? "rgba(140,124,96,.22)"
+        : `rgba(${113 + (i % 3) * 12},${102 + (i % 4) * 8},${82 + (i % 5) * 7},.16)`;
+      g.fillRect(px, py, 0.9, 0.7);
+    });
 
-    // river
-    g.beginPath();
-    for (let x = 0; x <= W; x += 40) {
-      const px = x * sx;
-      const py = riverTop(x) * sy;
-      if (x === 0) g.moveTo(px, py); else g.lineTo(px, py);
-    }
-    for (let x = W; x >= 0; x -= 40) {
-      g.lineTo(x * sx, riverBottom(x) * sy);
-    }
-    g.closePath();
+    // river：沿折线中心线画 ±halfW 的填充带
+    const river = ensureRiverGeometry();
+    const drawMiniBand = (line, alpha) => {
+      if (!line) return;
+      g.beginPath();
+      line.samples.forEach((s, i) => {
+        const px = (s.x + s.nx * s.halfW) * sx;
+        const py = (s.y + s.ny * s.halfW) * sy;
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      });
+      for (let i = line.samples.length - 1; i >= 0; i--) {
+        const s = line.samples[i];
+        g.lineTo((s.x - s.nx * s.halfW) * sx, (s.y - s.ny * s.halfW) * sy);
+      }
+      g.closePath();
+      g.fillStyle = alpha;
+      g.fill();
+    };
+    drawMiniBand(river.main, "#7fa9a5");
+    river.channels.forEach(ch => drawMiniBand(ch.line, "#7fa9a5"));
+    drawMiniBand(river.main, "rgba(0,0,0,0)");
     g.strokeStyle = "rgba(61,86,76,.36)";
-    g.lineWidth = 2.3;
+    g.lineWidth = 1.6;
     g.stroke();
-    g.fillStyle = "#7fa9a5";
-    g.fill();
-    g.strokeStyle = "rgba(61,86,76,.42)";
-    g.lineWidth = 0.8;
-    g.stroke();
+
+    // 江心洲（沙面 / 二沙岛 / 海心沙）
+    river.islands.forEach(isl => {
+      g.beginPath();
+      isl.pts.forEach((p, i) => {
+        if (i === 0) g.moveTo(p[0] * sx, p[1] * sy);
+        else g.lineTo(p[0] * sx, p[1] * sy);
+      });
+      g.closePath();
+      g.fillStyle = "#b7c0a7";
+      g.fill();
+      g.strokeStyle = "rgba(238,229,208,.7)";
+      g.lineWidth = 0.9;
+      g.stroke();
+    });
 
     // roads, with a light edge so the network reads at thumbnail size
     D.ROADS.forEach(r => {
@@ -2788,19 +3777,19 @@
       g.stroke();
     });
 
-    // bridges
-    BRIDGES.forEach(b => {
+    // bridges：用桥几何的南北端连线
+    ensureBridgeGeometry().forEach(b => {
       g.strokeStyle = "rgba(242,233,214,.95)";
-      g.lineWidth = 2.3;
+      g.lineWidth = 2.1;
       g.beginPath();
-      g.moveTo(b.x * sx, (riverTop(b.x) - 8) * sy);
-      g.lineTo(b.x * sx, (riverBottom(b.x) + 8) * sy);
+      g.moveTo(b.northEnd.x * sx, b.northEnd.y * sy);
+      g.lineTo(b.southEnd.x * sx, b.southEnd.y * sy);
       g.stroke();
       g.strokeStyle = "rgba(96,82,60,.3)";
       g.lineWidth = 0.6;
       g.beginPath();
-      g.moveTo(b.x * sx, (riverTop(b.x) - 8) * sy);
-      g.lineTo(b.x * sx, (riverBottom(b.x) + 8) * sy);
+      g.moveTo(b.northEnd.x * sx, b.northEnd.y * sy);
+      g.lineTo(b.southEnd.x * sx, b.southEnd.y * sy);
       g.stroke();
     });
 
@@ -2845,7 +3834,8 @@
     });
     g.font = '400 6px "Songti SC","SimSun",serif';
     g.fillStyle = "rgba(70,92,72,.36)";
-    g.fillText("珠 江", 176, riverTop(1600) * sy + 20);
+    const riverMid = riverSampleAt(0.5);
+    if (riverMid) g.fillText("珠 江", riverMid.x * sx, riverMid.y * sy);
 
     // paper texture dots
     const rnd = mulberry32(14);
@@ -3064,25 +4054,24 @@
   }
 
   function routeAcrossRiver(from, to) {
-    const fromSouth = from.y > riverBottom(from.x);
-    const toSouth = to.y > riverBottom(to.x);
+    const bridges = ensureBridgeGeometry();
+    const fromSouth = from.y > riverCenterY(from.x);
+    const toSouth = to.y > riverCenterY(to.x);
     if (fromSouth === toSouth) return [];
     let best = null;
     let bestDist = Infinity;
-    BRIDGES.forEach(b => {
-      const d = Math.hypot(from.x - b.x, from.y - riverTop(b.x)) + Math.hypot(to.x - b.x, to.y - riverTop(b.x));
+    bridges.forEach(b => {
+      const d = Math.hypot(from.x - b.cx, from.y - b.cy) + Math.hypot(to.x - b.cx, to.y - b.cy);
       if (d < bestDist) { bestDist = d; best = b; }
     });
     if (!best) return [];
-    const top = riverTop(best.x);
-    const bot = riverBottom(best.x);
-    const northPoint = { x: best.x, y: top - 36 };
-    const southPoint = { x: best.x, y: bot + 36 };
+    const northPoint = { x: best.northEnd.x, y: best.northEnd.y - 12 };
+    const southPoint = { x: best.southEnd.x, y: best.southEnd.y + 12 };
     return fromSouth ? [southPoint, northPoint] : [northPoint, southPoint];
   }
 
   function nearestBridgeSide(x, y) {
-    return y > riverBottom(x) ? "south" : "north";
+    return y > riverCenterY(x) ? "south" : "north";
   }
 
   // ---------------------------------------------------------
@@ -3102,7 +4091,8 @@
   function buildRoadCorridors() {
     const corridors = [];
     D.ROADS.forEach(r => {
-      const half = (r.w * (r.major ? 0.82 : 0.9)) / 2;
+      if (!r.pts || r.pts.length < 2) return;
+      const half = roadDrawW(r) / 2;
       for (let i = 0; i < r.pts.length - 1; i++) {
         corridors.push({
           ax: r.pts[i][0], ay: r.pts[i][1],
@@ -3112,11 +4102,12 @@
       }
     });
     D.MINOR_LANES.forEach(r => {
+      if (!r.pts || r.pts.length < 2) return;
       for (let i = 0; i < r.pts.length - 1; i++) {
         corridors.push({
           ax: r.pts[i][0], ay: r.pts[i][1],
           bx: r.pts[i + 1][0], by: r.pts[i + 1][1],
-          half: r.w / 2
+          half: finiteNumber(r.w, 6) / 2
         });
       }
     });
@@ -3135,7 +4126,7 @@
   function pointInsidePark(x, y, extra) {
     for (let i = 0; i < D.PARKS.length; i++) {
       const p = D.PARKS[i];
-      if (p.id === "ersha") continue;
+      if (p.id === "ersha" || p.id === "shamian") continue;
       const dx = (x - p.x) / (p.rx + (extra || 0));
       const dy = (y - p.y) / (p.ry + (extra || 0));
       if (dx * dx + dy * dy <= 1) return true;
@@ -3150,11 +4141,82 @@
     return false;
   }
 
+  // 地标 collider：由 D.LANDMARKS.footprint（世界单位）生成，tag 保持 view3d 识别集合
+  const LANDMARK_TAG_MAP = {
+    station: "station",
+    "chen-clan": "ancestral",
+    "yuexiu-park": "five-rams",
+    "zhongshan-hall": "zhongshan-hall",
+    shangxiajiu: "arcade",
+    yongqing: "alley",
+    shamian: "shamian",
+    cbd: "cbd",
+    "tianhe-stadium": "stadium",
+    shipai: "village",
+    "canton-tower": "canton-tower",
+    pazhou: "expo",
+    baiyun: "baiyun-pavilion",
+    zhenhai: "zhenhai",
+    "sacred-heart": "sacred-heart",
+    customs: "customs",
+    haixinsha: "haixinsha-seat",
+    opera: "opera",
+    huacheng: "huacheng",
+    museum: "museum",
+    library: "library",
+    citic: "citic"
+  };
+
   function addLandmarkColliders() {
+    const withFootprint = (D.LANDMARKS || []).filter(lm =>
+      lm && lm.footprint &&
+      finiteNumber(lm.footprint.w, 0) > 1 &&
+      finiteNumber(lm.footprint.h, 0) > 1
+    );
+    if (!withFootprint.length) {
+      // 旧数据（无 footprint）：保留旧手调底座，避免旧档位回归
+      addLegacyLandmarkColliders();
+      return;
+    }
+    const add = (x, y, w, h, tag) => {
+      if (!(w > 0.8 && h > 0.8)) return;
+      landmarkColliders.push({ x, y, w, h, tag });
+    };
+    withFootprint.forEach(lm => {
+      const fw = finiteNumber(lm.footprint.w, 0);
+      const fh = finiteNumber(lm.footprint.h, 0);
+      const x = finiteNumber(lm.x, 0);
+      const y = finiteNumber(lm.y, 0);
+      if (lm.draw === "bridge" || lm.id === "haizhu-bridge") return; // 桥由 BRIDGES 绘制/通行
+      if (lm.id === "beijing-road") {
+        // 北京路牌坊：左右两根柱（横梁在两根柱之间，牌坊下可穿行）
+        const pw = Math.max(2, fw * 0.22);
+        const ph = Math.max(6, fh);
+        add(x - fw * 0.34 - pw / 2, y - ph / 2, pw, ph, "arch-pillar-l");
+        add(x + fw * 0.34 - pw / 2, y - ph / 2, pw, ph, "arch-pillar-r");
+        return;
+      }
+      if (lm.id === "zhongda") {
+        // 中山大学北门牌坊：中间匾额 + 南北向两根柱
+        const gateW = Math.max(6, fw * 0.5);
+        const gateH = Math.max(3, fh * 0.42);
+        add(x - gateW / 2, y - gateH / 2, gateW, gateH, "zhongda-gate");
+        const pw = Math.max(1.8, fw * 0.06);
+        const ph = Math.max(4, fh);
+        add(x - fw * 0.46 - pw / 2, y - ph / 2, pw, ph, "zhongda-pillar-l");
+        add(x + fw * 0.46 - pw / 2, y - ph / 2, pw, ph, "zhongda-pillar-r");
+        return;
+      }
+      const tag = LANDMARK_TAG_MAP[lm.id] || lm.id || lm.draw || "landmark";
+      add(x - fw / 2, y - fh / 2, fw, fh, tag);
+    });
+  }
+
+  // 仅旧数据走这里（P2-data 之后 D.LANDMARKS 自带 footprint，不再使用手调表）
+  function addLegacyLandmarkColliders() {
     const add = (x, y, w, h, tag) => {
       landmarkColliders.push({ x, y, w, h, tag });
     };
-    // Footprints are hand-tuned around the illustrated landmark bases.
     add(320, 512, 146, 58, "station");
     add(635, 774, 112, 40, "ancestral");
     add(988, 540, 62, 23, "five-rams");
@@ -3170,21 +4232,17 @@
     add(2428, 1460, 280, 39, "expo");
     add(1349, 1571, 102, 25, "zhongda-gate");
     add(1494, 204, 34, 38, "baiyun-pavilion");
-    // 新增大图地标的实体底座（2D 图面与寻路一体）
     add(928, 432, 34, 40, "zhenhai");
     add(957, 947, 36, 58, "sacred-heart");
     add(786, 1040, 26, 50, "customs");
     add(1818, 920, 60, 32, "haixinsha-seat");
     add(1892, 918, 54, 26, "opera");
-    // Gate pillars, so the arches themselves remain walkable underneath.
     add(1378, 1560, 7, 26, "zhongda-pillar-l");
     add(1416, 1560, 7, 26, "zhongda-pillar-r");
-    // A few solid tower bases in the CBD so the skyline is not walk-through.
     add(1958, 779, 22, 19, "cbd-tower-a");
     add(2001, 778, 26, 20, "cbd-tower-b");
     add(2044, 776, 24, 21, "cbd-tower-c");
     add(2086, 777, 26, 19, "cbd-tower-d");
-    // Station clock tower / main hall footprint is larger than the forecourt.
     add(372, 508, 36, 54, "station-clock");
   }
 
@@ -3664,7 +4722,10 @@
     isRiverChannel,
     riverTop,
     riverBottom,
+    riverCenterY,
     bridgeAt,
+    getRiverGeometry: () => ensureRiverGeometry(),
+    getBridgeGeometries: () => ensureBridgeGeometry(),
     getBase: () => baseCanvas,
     getGround: () => buildGroundMap(),
     worldSize: WORLD,
