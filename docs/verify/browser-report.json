@@ -1,0 +1,156 @@
+{
+  "root": "D:\\test\\lj_verify",
+  "startedAt": "2026-12-05T14:55:10.544Z",
+  "errors": [],
+  "checks": [
+    {
+      "id": "B00",
+      "desc": "file:// 打开 index.html 并加载全部脚本",
+      "status": "PASS",
+      "detail": "D:\\test\\lj_verify\\index.html"
+    },
+    {
+      "id": "B01",
+      "desc": "开场故事页 → 进入城市（state 就绪）",
+      "status": "PASS",
+      "detail": "{\"day\":1,\"money\":420,\"hp\":100,\"phase\":\"playing\",\"x\":1070,\"y\":715}"
+    },
+    {
+      "id": "B02",
+      "desc": "WebGL 3D 主视图就绪（View3D ready）",
+      "status": "PASS",
+      "detail": "{\"ready\":true,\"yaw\":2.4707963267948965,\"pitch\":0,\"locked\":false,\"interior\":false,\"interiorPoi\":null,\"interiorPos\":{\"x\":0,\"y\":0},\"hotspot\":null}"
+    },
+    {
+      "id": "B03",
+      "desc": "按 W 走动（位移 > 0.5 世界单位）",
+      "status": "PASS",
+      "detail": "from(1070.0,715.0) to(1072.1,717.6) d=3.36"
+    },
+    {
+      "id": "B04",
+      "desc": "LuoJiao.step 连续 30 帧后状态仍可控",
+      "status": "PASS",
+      "detail": "ok"
+    },
+    {
+      "id": "B05",
+      "desc": "打开手账 → 全图页并渲染 journalMapCanvas",
+      "status": "PASS",
+      "detail": "{\"left\":390,\"top\":322.8125,\"width\":780,\"height\":458}"
+    },
+    {
+      "id": "B06",
+      "desc": "手账全图非空（有水面/墨线/路网，颜色多样性正常）",
+      "status": "PASS",
+      "detail": "{\"width\":780,\"height\":458,\"waterishPct\":12.49,\"inkPct\":56.27,\"colors\":670}"
+    },
+    {
+      "id": "B07",
+      "desc": "菜单「保存进度」写入 localStorage 存档",
+      "status": "PASS",
+      "detail": "{\"keyBytes\":768,\"hasState\":true}"
+    },
+    {
+      "id": "B08",
+      "desc": "刷新后标题页出现「继续上次」",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "id": "B09",
+      "desc": "读档恢复存档状态（money/day 与保存前一致）",
+      "status": "PASS",
+      "detail": "before={\"day\":1,\"money\":457,\"x\":1072.0910337722694,\"y\":717.6350333912964,\"phase\":\"playing\"} after={\"day\":1,\"money\":457,\"x\":1072.0910337722694,\"y\":717.6350333912964,\"phase\":\"playing\"}"
+    },
+    {
+      "id": "B10",
+      "desc": "招工信息栏可打开（工作接取入口）",
+      "status": "PASS",
+      "detail": "{\"visible\":true,\"buttons\":3,\"text\":\"\\n    \\n    \\n      \\n        \\n      \\n        街角情报\\n        招工信息栏\\n        玻璃橱窗里贴着一张一张\"}"
+    },
+    {
+      "id": "B11",
+      "desc": "公园前站可进入 3D 地铁站厅（interior mode）",
+      "status": "PASS",
+      "detail": "{\"metroEnter\":{\"info\":{\"mode\":true,\"poi\":\"transit_gongyuanqian\",\"pos\":{\"x\":0,\"y\":17.8}},\"state\":{\"ticket\":false,\"entered\":false,\"boarded\":false,\"arrived\":false}},\"metroInfo\":{\"mode\":true,\"poi\":\"transit_gongyuanqian\",\"pos\":{\"x\":0,\"y\":17.8}}}"
+    },
+    {
+      "id": "B12",
+      "desc": "地铁站厅交互状态可读（metroState）",
+      "status": "PASS",
+      "detail": "{\"ticket\":false,\"entered\":false,\"boarded\":false,\"arrived\":false}"
+    },
+    {
+      "id": "B13",
+      "desc": "公交「沙面」站牌面板（B2 线路徽章 + 目的地列表）",
+      "status": "PASS",
+      "detail": "{\"visible\":true,\"sheet\":true,\"lines\":5,\"lineTexts\":[\"B2\",\"B2\",\"B2\",\"B2\",\"B2\"],\"dests\":4,\"text\":\" 公共交通 · 羊城通 沙面站 现在可以乘车 · 到站后仍需步行 B2 候车 约 6 分钟 时间 06:00–23:00 现金 ¥457 海珠广场 B2 7 分钟 ¥2 · 直达 › 中大 B2 9 分钟 ¥2 · 直达 › 广州塔 B2 10 分钟 ¥2 · 直达 › 琶洲 B\"}"
+    },
+    {
+      "id": "B14",
+      "desc": "站牌面板线路徽章内容正确（沙面站 = B2 滨江线）",
+      "status": "PASS",
+      "detail": "[\"B2\",\"B2\",\"B2\",\"B2\",\"B2\"]"
+    },
+    {
+      "id": "B15-zhongshan-hall",
+      "desc": "传送到 中山纪念堂（中山路侧向北） 旁并截 3D 图（机位相对 2D 地标数据计算）",
+      "status": "PASS",
+      "detail": "player=(1145.0,1150.0) landmark=(1145.3,1020) yaw=0.00 pitch=0.12"
+    },
+    {
+      "id": "B15-canton-tower",
+      "desc": "传送到 广州塔（猎德大桥北端向西南） 旁并截 3D 图（机位相对 2D 地标数据计算）",
+      "status": "PASS",
+      "detail": "player=(2120.6,1273.8) landmark=(2059.3,1420) yaw=-2.74 pitch=0.32"
+    },
+    {
+      "id": "B15-shamian",
+      "desc": "传送到 沙面（南岸向北隔江看） 旁并截 3D 图（机位相对 2D 地标数据计算）",
+      "status": "PASS",
+      "detail": "player=(804.0,1480.0) landmark=(803.8,1400) yaw=-0.00 pitch=0.1"
+    },
+    {
+      "id": "B15-zhenhai",
+      "desc": "传送到 镇海楼（越秀山南侧向北） 旁并截 3D 图（机位相对 2D 地标数据计算）",
+      "status": "PASS",
+      "detail": "player=(1125.0,890.0) landmark=(1125.4,758.3) yaw=0.00 pitch=0.22"
+    },
+    {
+      "id": "B15-pazhou",
+      "desc": "传送到 琶洲会展（琶洲大桥上向北岸看） 旁并截 3D 图（机位相对 2D 地标数据计算）",
+      "status": "PASS",
+      "detail": "player=(2741.0,1370.0) landmark=(2740.7,1500) yaw=-3.14 pitch=0.1"
+    }
+  ],
+  "shots": [
+    "docs/verify/journal-map-full.jpg",
+    "docs/verify/journal-river-ersha.jpg",
+    "docs/verify/journal-zhongda-gate.jpg",
+    "docs/verify/journal-cbd-roads.jpg",
+    "docs/verify/journal-binjiang-east.jpg",
+    "docs/verify/journal-old-city.jpg",
+    "docs/verify/journal-lm-zhongshan-hall.jpg",
+    "docs/verify/journal-lm-canton-tower.jpg",
+    "docs/verify/journal-lm-shamian.jpg",
+    "docs/verify/journal-lm-zhenhai.jpg",
+    "docs/verify/journal-lm-pazhou.jpg",
+    "docs/verify/after-reload.jpg",
+    "docs/verify/metro-hall-gongyuanqian.jpg",
+    "docs/verify/transit-board-shamian-bus.jpg",
+    "docs/verify/3d-zhongshan-hall.jpg",
+    "3d-zhongshan-hall 中山纪念堂（中山路侧向北）",
+    "docs/verify/3d-canton-tower.jpg",
+    "3d-canton-tower 广州塔（猎德大桥北端向西南）",
+    "docs/verify/3d-shamian.jpg",
+    "3d-shamian 沙面（南岸向北隔江看）",
+    "docs/verify/3d-zhenhai.jpg",
+    "3d-zhenhai 镇海楼（越秀山南侧向北）",
+    "docs/verify/3d-pazhou.jpg",
+    "3d-pazhou 琶洲会展（琶洲大桥上向北岸看）",
+    "docs/verify/3d-cbd-night.jpg"
+  ],
+  "finishedAt": "2026-12-05T14:56:05.741Z",
+  "ok": true
+}
