@@ -1,0 +1,204 @@
+{
+  "kind": "verify-s7-browser",
+  "at": "2026-12-05T16:39:47.079Z",
+  "root": "D:\\test\\lj_s7",
+  "url": "file:///D:/test/lj_s7/index.html",
+  "shots": [
+    "C:\\Users\\X1A0L1~1\\AppData\\Local\\Temp\\lj-smoke\\s7-verify\\i2-teahouse-spawn.png",
+    "C:\\Users\\X1A0L1~1\\AppData\\Local\\Temp\\lj-smoke\\s7-verify\\i5-home-window.png",
+    "C:\\Users\\X1A0L1~1\\AppData\\Local\\Temp\\lj-smoke\\s7-verify\\i6-home-door-backdrop.png",
+    "C:\\Users\\X1A0L1~1\\AppData\\Local\\Temp\\lj-smoke\\s7-verify\\i6-teahouse-door-backdrop.png"
+  ],
+  "checks": [
+    {
+      "id": "B00",
+      "desc": "file:// 打开 + 开场进入城市（state/3D 就绪）",
+      "pass": true,
+      "detail": "{\"day\":1,\"fps\":{\"ready\":true}}"
+    },
+    {
+      "id": "B01",
+      "desc": "WASD 移动正常（位移 > 0.5 世界单位）",
+      "pass": true,
+      "detail": "d=2.76"
+    },
+    {
+      "id": "B02",
+      "desc": "手账全图可打开",
+      "pass": true,
+      "detail": "{\"open\":true,\"canvas\":false}"
+    },
+    {
+      "id": "B03",
+      "desc": "步行 30 游戏分钟后状态正常（没有整段秒杀）",
+      "pass": true,
+      "detail": "{\"minute\":515.354139999995,\"hp\":100,\"phase\":\"playing\"}"
+    },
+    {
+      "id": "L1-a",
+      "desc": "饱食15/HP35/推进8.5h：伤害按归零时刻计，落地 HP≈5.24（不是 0/整段秒杀）",
+      "pass": true,
+      "detail": "HP=5.244（修复前为 0；按现行阈值 20 判定结束，phase=lost）"
+    },
+    {
+      "id": "L1-b",
+      "desc": "饱食15/HP50/推进8.5h：落地 20.24 > 20，存活（不再被大段秒杀）",
+      "pass": true,
+      "detail": "HP=20.244 phase=playing"
+    },
+    {
+      "id": "L1-c",
+      "desc": "大段 vs ≤10 分钟小步：无病/带病落地差 < 0.5",
+      "pass": true,
+      "detail": "无病 70.244 vs 70.244（差 0.0000）· 感冒 49.844 vs 49.844（差 0.0000）"
+    },
+    {
+      "id": "L2",
+      "desc": "hp30+肠胃炎做义工三小时后存活且病愈",
+      "pass": true,
+      "detail": "按钮=true · 治疗后 HP=58 · phase=playing · illness=无"
+    },
+    {
+      "id": "L3-job",
+      "desc": "等开工（10h 上限）前预估伤害，会等死时弹确认而不是直接等",
+      "pass": true,
+      "detail": "等待按钮=true · 确认弹窗=true（身体未必撑得住）· 未推进时间 minute=200.1"
+    },
+    {
+      "id": "L3-shop",
+      "desc": "等开门（4h 上限）前同样有生命保护确认",
+      "pass": true,
+      "detail": "等待按钮=true · 确认弹窗=true"
+    },
+    {
+      "id": "L4-a",
+      "desc": "公厕第一次 +4 体力并花 10 分钟",
+      "pass": true,
+      "detail": "{\"stamina\":54,\"usedDay\":1,\"minute\":610}"
+    },
+    {
+      "id": "L4-b",
+      "desc": "同一天再按不再加体力（每日 1 次）",
+      "pass": true,
+      "detail": "{\"stamina\":54}"
+    },
+    {
+      "id": "L4-c",
+      "desc": "刷新读档后当日次数仍在档（继续拒绝）",
+      "pass": true,
+      "detail": "{\"stamina\":54,\"usedDay\":1,\"day\":1}"
+    },
+    {
+      "id": "L5-a",
+      "desc": "11 个地铁+公交合并站都提供地铁/公交选择，公交页签能列出班次",
+      "pass": true,
+      "detail": "合并站 11/11 全通过 · 纯公交站 4/4"
+    },
+    {
+      "id": "L5-b",
+      "desc": "合并站公交票可买可乘（扣车费 + 到站传送 + lastTransit=bus）",
+      "pass": true,
+      "detail": "可选目的地=4 · ¥100→¥98 · 位移=126 单位 · lastTransit=bus"
+    },
+    {
+      "id": "L6-a",
+      "desc": "付款后即时结算：只扣一次 ¥2500、结局状态已产生（不依赖 3 秒动画）",
+      "pass": true,
+      "detail": "选项=2 · ¥3000→¥500 · endingVisible=true"
+    },
+    {
+      "id": "L6-b",
+      "desc": "付款后 1 秒内刷新：存档只扣一次钱、stallRented+ending 都在档",
+      "pass": true,
+      "detail": "刷新延迟≈316ms · saveMoney=500 · saveStall=true · saveEnding=在"
+    },
+    {
+      "id": "L6-c",
+      "desc": "重进（继续上回）直接重放结局，不再要求/重复付钱",
+      "pass": true,
+      "detail": "继续按钮=true · endingVisible=true · money=500 · title=你在这座城，有了一个位置"
+    },
+    {
+      "id": "L6-legacy",
+      "desc": "旧档只写了 stallRented（无 ending）也能直接进结局、不重复扣钱",
+      "pass": true,
+      "detail": "继续按钮=true · endingVisible=true · money=300"
+    },
+    {
+      "id": "L7",
+      "desc": "小游戏开始后中途退出：记班次 + 扣体力/饱食 + 计半个工时（不能再零成本重开）",
+      "pass": true,
+      "detail": "班次=1 · failedJobs=1 · 体力 80→62 · 饱食 60→39.9 · 分钟→415.2 · money=100"
+    },
+    {
+      "id": "L8-a",
+      "desc": "旧档 deadline → deadlineAbs 迁移成功（剩余时间有限，不再 NaN）",
+      "pass": true,
+      "detail": "{\"active\":true,\"deadlineAbs\":5220,\"left\":179.7,\"legacyField\":false,\"money\":0,\"moneyFinite\":true,\"phase\":\"playing\"}"
+    },
+    {
+      "id": "L8-b",
+      "desc": "NaN/坏 money 被兜底为有限数（不会污染 HUD/交易/结局）",
+      "pass": true,
+      "detail": "money=0 finite=true"
+    },
+    {
+      "id": "I1-a",
+      "desc": "13 间房出生点全部 walkable 且至少 1 个方向能走（修复前 5 间一步也走不了）",
+      "pass": true,
+      "detail": "convenience_shipai:走/8向 pharmacy_xiaguan:走/8向 teahouse:走/8向 delivery_station:走/8向 sorting_depot:走/8向 hospital:走/8向 clinic:走/8向 home:走/8向 charity:走/8向 final_stall:走/8向 expo_booth:走/8向 dessert_shop:走/7向 wonton_shop:走/8向"
+    },
+    {
+      "id": "I1/I3",
+      "desc": "出生点面向屋内时准星不会先选中身后的\"出门\"",
+      "pass": true,
+      "detail": "13/13 通过"
+    },
+    {
+      "id": "I2",
+      "desc": "茶楼进门中轴不再被柜台堵住（出生点正前方空，可直走 5 单位）",
+      "pass": true,
+      "detail": "中轴热点=null · 前走至 y=1.8（出生 y=6.8）"
+    },
+    {
+      "id": "I3-a",
+      "desc": "转身对准门时能选中\"出门\"（门热点仍可用）",
+      "pass": true,
+      "detail": "13/13 间"
+    },
+    {
+      "id": "I3-b",
+      "desc": "侧向/面向屋内时不会误选\"出门\"",
+      "pass": true,
+      "detail": "侧向误选 0 间、面向屋内误选 0 间"
+    },
+    {
+      "id": "I5/I6",
+      "desc": "室内窗透出天光楼廓、门洞外有街景承接面（截图见报告 shots）",
+      "pass": true,
+      "detail": "已完成截图：home 窗/门、teahouse 门"
+    },
+    {
+      "id": "W1-a",
+      "desc": "距离显示走 MapSystem.toMeters：1180 单位显示为 ≈7.9 km（s9 合并后即生效）",
+      "pass": true,
+      "detail": "旧=目标约 590 m · 按当前速度约 6 分 33 秒 · 可乘车 · Shift 奔跑 → 新=目标约 7.9 km · 按当前速度约 87 分 40 秒 · 可乘车 · Shift 奔跑（期望 7.9 km）"
+    },
+    {
+      "id": "W1-b",
+      "desc": "生存指南比例尺说明改为真实经纬度 1:10（不再承诺 2 单位=1 米）",
+      "pass": true,
+      "detail": "{\"has110\":true,\"hasOld\":false}"
+    },
+    {
+      "id": "Z-errors",
+      "desc": "全程 0 个 console.error / pageerror",
+      "pass": true,
+      "detail": "none"
+    }
+  ],
+  "consoleErrors": [],
+  "finishedAt": "2026-12-05T16:41:51.640Z",
+  "passed": 31,
+  "failed": 0
+}

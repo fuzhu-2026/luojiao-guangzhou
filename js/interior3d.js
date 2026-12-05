@@ -155,6 +155,79 @@
     });
   }
 
+  // 窗外天光 + 对面楼廓（用于窗玻璃后面，避免实心色块/纯黑）
+  function windowViewTexture() {
+    return canvasTexture(256, 128, (g, w, h) => {
+      const sky = g.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#dfe7ea");
+      sky.addColorStop(0.55, "#cfd8d2");
+      sky.addColorStop(1, "#b7b9a8");
+      g.fillStyle = sky;
+      g.fillRect(0, 0, w, h);
+      // 远处楼廓
+      for (let i = 0; i < 9; i++) {
+        const bw = 18 + hash(i * 3.3) * 26;
+        const bh = 34 + hash(i * 7.1 + 2) * 52;
+        const x = (i * 31 + hash(i) * 10) % w;
+        g.fillStyle = `rgba(${120 + Math.floor(hash(i) * 26)},${124 + Math.floor(hash(i * 2) * 20)},${118 + Math.floor(hash(i * 3) * 18)},.85)`;
+        g.fillRect(x, h - bh, bw, bh);
+        for (let r = 0; r < 3; r++) {
+          g.fillStyle = "rgba(248,242,220,.5)";
+          g.fillRect(x + 4 + r * 7, h - bh + 8 + (r % 2) * 12, 3, 4);
+        }
+      }
+    });
+  }
+
+  // 门洞外的街景承接面：暖色的骑楼/街道/天光，避免转身看门是一整块黑
+  function streetBackdropTexture() {
+    return canvasTexture(512, 256, (g, w, h) => {
+      // 先铺满整张画布：CanvasTexture 未绘制区域的 RGB=0，会透过门洞渲染成黑条
+      g.fillStyle = "#dfe7e8";
+      g.fillRect(0, 0, w, h);
+      const sky = g.createLinearGradient(0, 0, 0, h * 0.72);
+      sky.addColorStop(0, "#d9e3e6");
+      sky.addColorStop(0.7, "#e9e2cf");
+      sky.addColorStop(1, "#efe6d2");
+      g.fillStyle = sky;
+      g.fillRect(0, 0, w, h * 0.72);
+      // 骑楼立面
+      const buildings = [
+        { x: 8, w: 120, h: 150, c: "#c9b48f" },
+        { x: 138, w: 88, h: 118, c: "#d6c3a2" },
+        { x: 236, w: 140, h: 168, c: "#bfae8c" },
+        { x: 386, w: 112, h: 136, c: "#d2bf9c" }
+      ];
+      buildings.forEach((b, i) => {
+        g.fillStyle = b.c;
+        g.fillRect(b.x, h - b.h, b.w, b.h);
+        g.fillStyle = "rgba(90,74,52,.5)";
+        for (let y = h - b.h + 16; y < h - 26; y += 26) {
+          for (let x = b.x + 12; x < b.x + b.w - 16; x += 24) g.fillRect(x, y, 10, 13);
+        }
+        g.fillStyle = "#7d6a4f";
+        g.fillRect(b.x, h - 26, b.w, 10);
+        g.fillStyle = i % 2 ? "#9c6a4c" : "#5f7a68";
+        g.fillRect(b.x - 2, h - b.h - 6, b.w + 4, 8);
+      });
+      // 街面
+      const road = g.createLinearGradient(0, h * 0.78, 0, h);
+      road.addColorStop(0, "#b9b3a3");
+      road.addColorStop(1, "#9d9889");
+      g.fillStyle = road;
+      g.fillRect(0, h * 0.78, w, h * 0.22);
+      g.fillStyle = "rgba(250,247,236,.45)";
+      for (let x = 18; x < w; x += 58) g.fillRect(x, h * 0.86, 26, 3);
+      // 行道树
+      [60, 300, 470].forEach((x, i) => {
+        g.fillStyle = "#6f6a54";
+        g.fillRect(x, h * 0.7, 6, 34);
+        g.fillStyle = i % 2 ? "#7c8f66" : "#6b8060";
+        g.beginPath(); g.arc(x + 3, h * 0.68, 20, 0, Math.PI * 2); g.fill();
+      });
+    });
+  }
+
   // ---------------------------------------------------------
   // 家具积木（全部实体几何，不用外部模型）
   // ---------------------------------------------------------
@@ -372,8 +445,7 @@
       table(room, 3.2, -3.4, 2.6, 1.4, false);
       box(room, 3.2, 1.56, -3.4, 0.9, 0.6, 0.6, 0x4a4f48, { collide: false }); // 旧电视/收音机
       cyl(room, 3.2, 0, -1.6, 0.45, 0.95, 0x8b6f47);
-      // 窗（后墙）
-      box(room, 0, 2.4, -5.35, 3.4, 2.2, 0.15, 0x9fb4c4, { collide: false, emissive: 0x2a3d46, emissiveIntensity: 0.3 });
+      // 出租屋不再自己加一扇窗：通用窗（后墙）已经有一扇，避免双窗错位穿插
       // 晾衣杆
       box(room, -2.5, 4.2, 2.8, 4.5, 0.1, 0.1, 0x8a8272, { collide: false });
       [[-3.6, 0xc46a4a], [-2.2, 0x5f887e], [-1.0, 0xd8d0bc]].forEach(c => {
@@ -387,7 +459,9 @@
       roundTable(room, 6.5, -4, 1.7);
       roundTable(room, -6.5, 3, 1.7);
       roundTable(room, 6.5, 3, 1.7);
-      counter(room, 0, 6.4, 6, { owner: true, ownerTone: 0xc46a4a, label: "点心部 · 珍姐", action: "job" });
+      // I2：点心部柜台原本宽 6、正对 3.2 宽门洞后 2.45，把入口封死；老板又硬编码在
+      // 柜台 -Z 侧 1.6，正好杵在出生点正前方。现在把柜台收到左前侧、避开门的正中视线。
+      counter(room, -7, 6.2, 5, { owner: true, ownerTone: 0xc46a4a, label: "点心部 · 珍姐", action: "job" });
       // 点心车
       box(room, -2.5, 0.8, 1.5, 1.8, 1.4, 1.2, 0xb8bcb4);
       cyl(room, -2.5, 2.2, 1.5, 0.5, 0.4, 0xc9b28a, { collide: false });
@@ -437,6 +511,39 @@
       box(room, 0, 4.4, 4.9, 8, 1.2, 0.2, 0x8a8f88, { collide: false });
     } }
   };
+
+  // 每个房间显式出生点（室内局部坐标；门在 +Z 中央，进门朝 -Z）。
+  // 以前统一用 {x:0, y:d/2-2.2}，便利店/药房/茶楼/跑腿站/货运场正好落在柜台碰撞盒里，
+  // 进门一步也走不了。这里给每间房写死一个空位，enter() 里再做 walkable 校验与就近回退。
+  const ROOM_SPAWNS = {
+    convenience: { x: -2.2, y: 4.8 },
+    eatery: { x: 0, y: 4.8 },
+    dessert: { x: 0, y: 4.3 },
+    pharmacy: { x: 0, y: 5.0 },
+    hospital: { x: 0, y: 5.8 },
+    clinic: { x: 0, y: 3.8 },
+    home: { x: 0, y: 3.3 },
+    teahouse: { x: 0, y: 6.8 },
+    delivery: { x: 2.5, y: 4.3 },
+    depot: { x: 3, y: 6.8 },
+    expo: { x: 0, y: 7.8 },
+    charity: { x: 0, y: 3.8 },
+    stall: { x: 0, y: 2.8 }
+  };
+
+  // 门洞外的街景承接（I6）：门外一块街景板 + 地坪，避免转身看门是一整块黑
+  function addStreetBackdrop(group, room, width, depth) {
+    const mat = new T.MeshBasicMaterial({ map: streetBackdropTexture() });
+    room.streetMat = mat;
+    const backdrop = new T.Mesh(new T.PlaneGeometry(Math.max(18, width + 6), 9), mat);
+    backdrop.position.set(0, 4.2, depth / 2 + 2.2);
+    backdrop.rotation.y = Math.PI;
+    group.add(backdrop);
+    const apron = new T.Mesh(new T.PlaneGeometry(width + 4, 5), new T.MeshLambertMaterial({ color: 0x9a9384 }));
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(0, 0.005, depth / 2 + 1.8);
+    group.add(apron);
+  }
 
   function roomTypeForPoi(poi) {
     if (!poi) return null;
@@ -521,6 +628,8 @@
 
     // 门热点（走出去）
     room.hotspots.push({ id: "door", label: "出门", x: 0, y: 2.4, z: def.d / 2 - 0.6, range: 4.5, action: "exit" });
+    // 门洞外的街景承接（I6）：以前转身看门是一整块黑
+    addStreetBackdrop(group, room, def.w, def.d);
 
     // 招牌（门内侧上方）
     const signTex = signTexture(def.sign, "#3a4a3e", "#f6f1e4");
@@ -531,12 +640,39 @@
     sign.rotation.y = Math.PI;
     group.add(sign);
 
-    // 窗（后墙，透街景雾色）
-    const winMat = new T.MeshLambertMaterial({ color: 0x9fb4c4, emissive: 0x2a3d46, emissiveIntensity: 0.3 });
+    // 窗（后墙）：透明玻璃 + 窗框 + 窗外天光楼廓（I5：以前是凸出墙面的实心不透明方块）
+    const winW = Math.min(6, def.w * 0.4);
+    const winX = def.w * 0.22;
+    const viewMat = new T.MeshBasicMaterial({ map: windowViewTexture() });
+    room.windowViewMat = viewMat;
+    const view = new T.Mesh(new T.PlaneGeometry(winW + 0.4, 2.4), viewMat);
+    view.position.set(winX, 3.1, -def.d / 2 + 0.16);
+    group.add(view);
+    const winMat = new T.MeshLambertMaterial({
+      color: 0xbfd4d2,
+      transparent: true,
+      opacity: 0.26,
+      emissive: 0x2a3d46,
+      emissiveIntensity: 0.2,
+      depthWrite: false
+    });
     room.windowMat = winMat;
-    const win = new T.Mesh(new T.BoxGeometry(Math.min(6, def.w * 0.4), 2.0, 0.12), winMat);
-    win.position.set(def.w * 0.22, 3.1, -def.d / 2 + 0.2);
+    const win = new T.Mesh(new T.BoxGeometry(winW, 2.0, 0.06), winMat);
+    win.position.set(winX, 3.1, -def.d / 2 + 0.2);
     group.add(win);
+    // 窗框：四边 + 中梃
+    const winFrameMat = new T.MeshLambertMaterial({ color: 0x6d5a42 });
+    [
+      [winX, 3.1 + 1.05, -def.d / 2 + 0.22, winW + 0.24, 0.14, 0.1],
+      [winX, 3.1 - 1.05, -def.d / 2 + 0.22, winW + 0.24, 0.14, 0.1],
+      [winX - winW / 2 - 0.06, 3.1, -def.d / 2 + 0.22, 0.14, 2.2, 0.1],
+      [winX + winW / 2 + 0.06, 3.1, -def.d / 2 + 0.22, 0.14, 2.2, 0.1],
+      [winX, 3.1, -def.d / 2 + 0.22, 0.08, 2.0, 0.08]
+    ].forEach(b => {
+      const bar = new T.Mesh(new T.BoxGeometry(b[3], b[4], b[5]), winFrameMat);
+      bar.position.set(b[0], b[1], b[2]);
+      group.add(bar);
+    });
 
     // 家具布局
     def.build(room);
@@ -588,6 +724,8 @@
     mkWall(-(doorW / 2 + sideW / 2), d / 2, sideW, 0.3); mkWall(doorW / 2 + sideW / 2, d / 2, sideW, 0.3);
     const lintel = new T.Mesh(new T.BoxGeometry(doorW, 1.6, 0.3), wallMat); lintel.position.set(0, wallH - 0.8, d / 2); group.add(lintel);
     room.hotspots.push({ id: "door", label: "出站口", x: 0, y: 2.4, z: d / 2 - 0.6, range: 4.5, action: "exit" });
+    // 出站口外的街景承接（I6）
+    addStreetBackdrop(group, room, w, d);
     // 站名牌
     const stopName = (poi && poi.short) || "地铁";
     const st = signTexture(stopName + " 站", "#2f4a44", "#f6f1e4");
@@ -628,13 +766,34 @@
     return room;
   }
 
+  // I1：出生点 walkable 校验 + 最近空位回退。
+  // enter() 以前固定 spawn={x:0,y:d/2-2.2}，便利店/药房/茶楼/跑腿站/货运场的出生点
+  // 正好在柜台 AABB 里，进门一步也走不了。现在每间房有显式 spawn，再在这里兜底。
+  function findSafeSpawn(preferred) {
+    if (!current) return preferred;
+    const p = preferred || { x: 0, y: current.d / 2 - 2.2 };
+    if (walkable(p.x, p.y)) return { x: p.x, y: p.y };
+    const limitX = Math.max(0.5, current.w / 2 - 1.1);
+    const limitY = Math.max(0.5, current.d / 2 - 0.9);
+    const clampToRoom = (v, limit) => Math.min(limit, Math.max(-limit, v));
+    for (let radius = 0.5; radius <= Math.max(current.w, current.d); radius += 0.5) {
+      for (let a = 0; a < Math.PI * 2 - 0.0001; a += Math.PI / 12) {
+        const x = clampToRoom(p.x + Math.cos(a) * radius, limitX);
+        const y = clampToRoom(p.y + Math.sin(a) * radius, limitY);
+        if (walkable(x, y)) return { x, y };
+      }
+    }
+    const fallback = { x: 0, y: clampToRoom(current.d / 2 - 1.2, limitY) };
+    return walkable(fallback.x, fallback.y) ? fallback : { x: p.x, y: p.y };
+  }
+
   function enterMetro(poi) {
     if (!ready) return null;
     try {
       leave();
       current = buildMetroHall(poi);
       scene.add(current.group);
-      return { spawn: { x: 0, y: current.d / 2 - 2.2 }, w: current.w, d: current.d, type: "metro" };
+      return { spawn: findSafeSpawn({ x: 0, y: current.d / 2 - 2.2 }), w: current.w, d: current.d, type: "metro" };
     } catch (err) {
       console.error("[Interior3D] 地铁站厅构建失败", err);
       current = null;
@@ -653,8 +812,9 @@
       leave();
       current = buildRoom(type, poi);
       scene.add(current.group);
+      const preferred = ROOM_SPAWNS[type] || { x: 0, y: current.d / 2 - 2.2 };
       return {
-        spawn: { x: 0, y: current.d / 2 - 2.2 },
+        spawn: findSafeSpawn(preferred),
         w: current.w, d: current.d,
         type: type
       };
@@ -728,8 +888,12 @@
       const d = Math.hypot(dx, dy);
       if (d > h.range) return;
       const dot = (dx * fx + dy * fy) / (d || 1);
-      if (dot < 0.35 && d > 2.2) return; // 大致朝向
-      const score = d - dot * 2;
+      // I3：以前 d≤2.2 完全不看朝向，而门固定在出生点身后 1.6，导致 13 间房有 10 间
+      // 出生点准星直接选中"出门"，按 E 当场走出去。现在所有热点都要求大致朝向；
+      // "出门"要求更正对（约 ±65°），并带一点距离罚分，只有确实更近且正对时才压过室内目标。
+      const minDot = h.action === "exit" ? 0.42 : 0.2;
+      if (dot < minDot) return;
+      const score = d - dot * 1.5 + (h.action === "exit" ? 0.9 : 0);
       if (score < bestScore) { bestScore = score; best = h; }
     });
     return best;
@@ -752,10 +916,16 @@
     current.hemi.intensity = 0.7 - night * 0.35;
     current.lampMat.color.setHex(night > 0.3 ? 0xfff2d8 : 0xd8d2c2);
     current.nightMats.forEach(m => { m.emissiveIntensity = night * 0.9; });
-    // 窗外透入街景雾色
+    // 窗外/门洞外的街景：夜里压暗，白天透亮
+    if (current.windowViewMat) {
+      current.windowViewMat.color.setHex(night > 0.5 ? 0x55616e : 0xffffff);
+    }
     if (current.windowMat) {
       current.windowMat.emissive.setHex(night > 0.5 ? 0x16222f : 0x9fb4c4);
-      current.windowMat.emissiveIntensity = night > 0.5 ? 0.5 : 0.35;
+      current.windowMat.emissiveIntensity = night > 0.5 ? 0.5 : 0.2;
+    }
+    if (current.streetMat) {
+      current.streetMat.color.setHex(night > 0.5 ? 0x4d5866 : 0xffffff);
     }
     try {
       renderer.render(scene, camera);
@@ -786,6 +956,7 @@
     isInside: isInside,
     walkable: walkable,
     tryMove: tryMove,
+    findSafeSpawn: (point) => findSafeSpawn(point),
     hotspotAt: hotspotAt,
     render: render,
     project: project,

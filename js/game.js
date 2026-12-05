@@ -210,7 +210,14 @@
     return `${m} 分钟`;
   }
   function distanceMeters(units) {
-    return Math.max(0, units) / UNITS_PER_METER;
+    const safeUnits = Math.max(0, finiteNumber(units, 0));
+    // W1：优先用 MapSystem.toMeters（按真实经纬度投影反算真实米，1180 单位 ≈ 7.89 km）；
+    // 旧版世界模块没有该接口时回退旧算法，保证 S7/S9 可分别合并。
+    if (window.MapSystem && typeof window.MapSystem.toMeters === "function") {
+      const meters = Number(window.MapSystem.toMeters(safeUnits));
+      if (Number.isFinite(meters)) return Math.max(0, meters);
+    }
+    return safeUnits / UNITS_PER_METER;
   }
   function formatDistance(units) {
     const m = distanceMeters(units);
@@ -220,7 +227,12 @@
     return `${m.toFixed(1)} m`;
   }
   function formatWalkTime(units) {
-    const seconds = Math.max(1, Math.round(distanceMeters(units) / WALK_SPEED_MPS));
+    let seconds = NaN;
+    if (window.MapSystem && typeof window.MapSystem.walkTimeSeconds === "function") {
+      seconds = Number(window.MapSystem.walkTimeSeconds(Math.max(0, finiteNumber(units, 0))));
+    }
+    if (!Number.isFinite(seconds)) seconds = distanceMeters(units) / WALK_SPEED_MPS;
+    seconds = Math.max(1, Math.round(seconds));
     if (seconds >= 3600) {
       const h = Math.floor(seconds / 3600);
       const m = Math.round((seconds % 3600) / 60);
@@ -338,6 +350,7 @@
       weather: "sunny",
       rainExposure: 0,
       activeDelivery: null,
+      ending: null,
       stats: {
         meals: 0,
         illnesses: 0,
@@ -352,6 +365,55 @@
       lastSaveAt: 0,
       playSeconds: 0,
       settings: { music: 0.6, sfx: 0.8, muted: false, shadows: false, voice: true }
+    };
+  }
+
+  function finiteNumber(value, fallback) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  // 跑腿单的读档迁移与防御：旧档没有 deadlineAbs（只有旧的 deadline 字段），
+  // 不迁移会得到 NaN 剩余时间 → 永不超时 / 送达时 money += NaN → 之后所有商品免费。
+  function migrateActiveDelivery(ad, day, minuteOfDay) {
+    if (!ad || typeof ad !== "object" || !Array.isArray(ad.stops)) return null;
+    const safeDay = Math.max(1, finiteNumber(day, 1));
+    const safeMinute = clamp(finiteNumber(minuteOfDay, 8 * 60), 0, DAY_MINUTES - 0.1);
+    const nowAbs = safeDay * DAY_MINUTES + safeMinute;
+    let deadlineAbs = finiteNumber(ad.deadlineAbs, NaN);
+    if (!Number.isFinite(deadlineAbs)) {
+      const legacy = finiteNumber(ad.deadline, NaN);
+      if (Number.isFinite(legacy)) {
+        // 旧字段 deadline 存的是"当天第几分钟"的截止时刻；超过一天的值按绝对分钟处理
+        deadlineAbs = legacy > DAY_MINUTES ? legacy : safeDay * DAY_MINUTES + legacy;
+      } else {
+        deadlineAbs = nowAbs + 220;
+      }
+    }
+    // 旧档迁移后若已过期，给 10 分钟缓冲，避免一读档就弹"超时"并丢单
+    if (!(deadlineAbs > nowAbs)) deadlineAbs = nowAbs + 10;
+    const stops = [];
+    ad.stops.forEach((stop, index) => {
+      if (!stop || typeof stop !== "object") return;
+      const x = finiteNumber(stop.x, NaN);
+      const y = finiteNumber(stop.y, NaN);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      stops.push({
+        x,
+        y,
+        label: typeof stop.label === "string" && stop.label ? stop.label : `送货点 ${index + 1}`,
+        index: finiteNumber(stop.index, index + 1),
+        done: !!stop.done,
+        returnToStation: !!stop.returnToStation
+      });
+    });
+    if (!stops.length) return null;
+    return {
+      jobId: typeof ad.jobId === "string" && ad.jobId ? ad.jobId : "delivery",
+      deadlineAbs,
+      stops,
+      deliveries: Math.max(0, Math.floor(finiteNumber(ad.deliveries, 0))),
+      startedDay: Math.max(1, Math.floor(finiteNumber(ad.startedDay, safeDay)))
     };
   }
 
@@ -371,13 +433,27 @@
     delete merged.player.stamina;
     delete merged.player.hp;
     delete merged.player.hunger;
-    merged.day = Math.max(1, Number(merged.day) || 1);
-    merged.minuteOfDay = clamp(Number(merged.minuteOfDay) || 8 * 60, 0, 1439.9);
-    merged.money = Math.max(0, Number(merged.money) || 0);
-    merged.hp = clamp(Number(merged.hp) || 100, 1, 100);
-    merged.hunger = clamp(Number(merged.hunger) || 0, 0, 100);
-    merged.stamina = clamp(Number(merged.stamina) || 0, 0, 100);
-    if (merged.activeDelivery && !Array.isArray(merged.activeDelivery.stops)) merged.activeDelivery = null;
+    merged.day = Math.max(1, finiteNumber(merged.day, 1));
+    merged.minuteOfDay = clamp(finiteNumber(merged.minuteOfDay, 8 * 60), 0, DAY_MINUTES - 0.1);
+    // 数值字段统一走 finiteNumber：坏档里的 NaN/Infinity 不能渗进 money/hp（否则 HUD/结局显示 NaN、商品免费）
+    merged.money = Math.max(0, finiteNumber(merged.money, 0));
+    merged.hp = clamp(finiteNumber(merged.hp, 100), 1, 100);
+    merged.hunger = clamp(finiteNumber(merged.hunger, 0), 0, 100);
+    merged.stamina = clamp(finiteNumber(merged.stamina, 0), 0, 100);
+    merged.rainExposure = Math.max(0, finiteNumber(merged.rainExposure, 0));
+    merged.weather = D.WEATHERS[merged.weather] ? merged.weather : "sunny";
+    merged.stage = clamp(Math.floor(finiteNumber(merged.stage, 0)), 0, 9);
+    merged.phase = merged.phase === "won" || merged.phase === "lost" ? merged.phase : "playing";
+    // 结局标记：胜利结局必须在档，刷新/重进才能重放结局而不是重复付钱
+    merged.ending = (merged.ending && typeof merged.ending === "object" && merged.ending.success)
+      ? {
+        success: true,
+        reason: typeof merged.ending.reason === "string" && merged.ending.reason ? merged.ending.reason : "文明路 · 小档口",
+        day: Math.max(1, Math.floor(finiteNumber(merged.ending.day, merged.day))),
+        at: finiteNumber(merged.ending.at, Date.now())
+      }
+      : null;
+    merged.activeDelivery = migrateActiveDelivery(merged.activeDelivery, merged.day, merged.minuteOfDay);
     // 病症 id 白名单校验：坏档的非法 id 会让 HUD 读 D.ILLNESSES[id] 抛 TypeError
     if (merged.illness && !D.ILLNESSES[merged.illness && merged.illness.id]) merged.illness = null;
     return merged;
@@ -1047,6 +1123,15 @@
       drawScene(performance.now());
       if (isNew) {
         openIntro();
+      } else if ((state.ending && state.ending.success) || state.flags.stallRented) {
+        gameActiveRefresh();
+        // 存档里已经是"租下档口"的胜利结局：刷新/重进直接重放结局，
+        // 不再回到街面，也不会再要求付一次 ¥2500。
+        const reason = (state.ending && state.ending.reason) || "文明路 · 小档口";
+        state.phase = "playing";
+        window.setTimeout(() => {
+          if (state && !endingOpen) endGame(true, reason);
+        }, 120);
       } else {
         gameActiveRefresh();
         const savedDelivery = state.activeDelivery ? " · 注意手上的跑腿单" : "";
@@ -1298,17 +1383,47 @@
     }
   }
 
+  // 被动时间结算：大段时长（睡觉/上工/等开门/乘车）不能当成一个瞬间结算。
+  // 统一拆成 ≤10 分钟的子步逐段结算饥饿/疾病/回血；每个子步内再按"饱食归零时刻"
+  // 精确分段——归零前不计饿伤，归零后只对剩余时长计 5.2/h，避免一次大步长直接秒杀。
+  const PASSIVE_STEP_MINUTES = 10;
   function applyPassiveTime(mins, opts) {
+    if (!state || state.phase !== "playing" || mins <= 0) return;
+    opts = opts || {};
+    let remaining = mins;
+    let guard = 0;
+    // advanceGameTime 已按午夜切段，正常最多几十个子步；guard 仅防御坏参数
+    while (remaining > 0.0001 && state && state.phase === "playing" && guard++ < 1000) {
+      const step = Math.min(remaining, PASSIVE_STEP_MINUTES);
+      applyPassiveStep(step, opts);
+      remaining -= step;
+    }
+    // 整段结算完再判定生死：先把这段时间的伤害/回血算完整（落地血量可复算），
+    // 再由规则判定是否 <=20 倒下；避免大段时长在子步中间就截断数值。
+    if (state && state.phase === "playing" && state.hp <= FAIL_THRESHOLD) {
+      endGame(false, "生命耗尽");
+    }
+  }
+
+  function applyPassiveStep(mins, opts) {
     if (!state || mins <= 0) return;
+    opts = opts || {};
     const ill = illnessData();
     let hungerRate = 5.4;
     if (ill && ill.hungerRate) hungerRate *= ill.hungerRate;
     if (opts.sleeping) hungerRate *= 0.42;
     const beforeHunger = state.hunger;
+    // 本子步内处于"饱食已归零"状态的分钟数
+    let starveMinutes = 0;
+    if (beforeHunger > 0 && hungerRate > 0) {
+      const minutesToZero = (beforeHunger / hungerRate) * 60;
+      starveMinutes = Math.max(0, mins - minutesToZero);
+    } else if (beforeHunger <= 0) {
+      starveMinutes = mins;
+    }
     state.hunger = clamp(state.hunger - hungerRate * (mins / 60), 0, 100);
 
-    let damage = 0;
-    if (state.hunger <= 0) damage += 5.2 * (mins / 60);
+    let damage = 5.2 * (starveMinutes / 60);
     if (ill) damage += ill.hpPerHour * (mins / 60) * (opts.sleeping ? 0.58 : 1);
     if (damage > 0) {
       state.hp = clamp(state.hp - damage, 0, 100);
@@ -1320,9 +1435,53 @@
     if (state.hunger > 18 && state.flags.hungerWarned) {
       state.flags.hungerWarned = false;
     }
-    if (state.hp <= FAIL_THRESHOLD) {
-      endGame(false, "生命耗尽");
+  }
+
+  // 预估一段被动时间会掉多少血（与 applyPassiveStep 同口径，用于"等到开工/开门"前的生命保护）
+  function passiveHpLossEstimate(mins, opts) {
+    if (!state || !(mins > 0)) return 0;
+    opts = opts || {};
+    const ill = illnessData();
+    let hungerRate = 5.4;
+    if (ill && ill.hungerRate) hungerRate *= ill.hungerRate;
+    if (opts.sleeping) hungerRate *= 0.42;
+    let starveMinutes = 0;
+    if (state.hunger > 0 && hungerRate > 0) {
+      starveMinutes = Math.max(0, mins - (state.hunger / hungerRate) * 60);
+    } else {
+      starveMinutes = mins;
     }
+    let damage = 5.2 * (starveMinutes / 60);
+    if (ill) damage += ill.hpPerHour * (mins / 60) * (opts.sleeping ? 0.58 : 1);
+    return damage;
+  }
+
+  // 等待类 timeSkip 的生命保护：预计会倒下时先弹确认，避免"等到开工"直接等死
+  function guardedWait(waitMinutes, startFn, waitOpts) {
+    if (!state) return;
+    const loss = passiveHpLossEstimate(waitMinutes, waitOpts || {});
+    const projected = state.hp - loss;
+    if (projected > FAIL_THRESHOLD) {
+      startFn();
+      return;
+    }
+    const waitLabel = durationString(waitMinutes);
+    openModal(`
+      <div class="modal-sheet menu-panel">
+        ${modalHead("等一下", "身体未必撑得住", "不吃不喝地干等，你现在这个状态很危险。")}
+        <div class="modal-body">
+          <p class="intro-quote">要等 ${escapeHTML(waitLabel)}。按现在的饱食与病情，这段时间大约会掉 ${Math.round(loss)} 点生命，等完只剩 ${Math.max(0, Math.round(projected))} 点。<small>生命跌到 20 就会倒下。先吃点东西、看看病，或者换一天再来。</small></p>
+          <div class="modal-actions">
+            <button class="btn" data-close>先不去</button>
+            <button class="btn btn-primary" id="forceWait">硬撑等下去</button>
+          </div>
+        </div>
+      </div>`, {
+      onMount: (root) => {
+        const forceBtn = root.querySelector("#forceWait");
+        if (forceBtn) forceBtn.addEventListener("click", () => { closeModal(true); startFn(); });
+      }
+    });
   }
 
   function onNewDay() {
@@ -2071,7 +2230,9 @@
       const d = dist(state.player.x, state.player.y, target.x, target.y);
       const secs = Math.max(1, Math.round(distanceMeters(d) / Math.max(0.5, currentSpeedMps)));
       const tStr = secs >= 60 ? `${Math.floor(secs / 60)} 分 ${secs % 60} 秒` : `${secs} 秒`;
-      dom.questTravel.textContent = `目标约 ${formatDistance(d)} · 按当前速度约 ${tStr}${distanceMeters(d) > 150 ? " · 可乘车" : ""} · Shift 奔跑`;
+      // "可乘车"提示按玩法距离（世界单位）判定，避免 W1 真实米显示让 150 米阈值失效
+      const farByGameplay = d > 150 * UNITS_PER_METER;
+      dom.questTravel.textContent = `目标约 ${formatDistance(d)} · 按当前速度约 ${tStr}${farByGameplay ? " · 可乘车" : ""} · Shift 奔跑`;
     } else if (dom.questTravel) {
       dom.questTravel.textContent = "广州，慢慢行。";
     }
@@ -2098,7 +2259,7 @@
       return {
         tag: "第一章 · 落脚",
         title: "去石牌村找陈姨",
-        desc: "沿路标往石牌村走；也可在广州站公交站乘 B1 直达。按真实步速 1.5 m/s，步行大约需要六分半。",
+        desc: "沿路标往石牌村走；也可在广州站公交站乘 B1 直达。",
         progress: hasFlag("lodged") ? 1 : 0,
         progressText: hasFlag("lodged") ? "已落脚" : "0 / 1",
         target: POI_BY_ID.chenyi
@@ -3711,7 +3872,7 @@
     state.phase = "playing";
     lastFrame = performance.now();
     saveGame(true);
-    showToast("第一章 · 落脚", "去石牌村找陈姨。步行约 6 分钟；也可到广州站公交站乘 B1 直达。", "info", 6500);
+    showToast("第一章 · 落脚", "去石牌村找陈姨；也可到广州站公交站乘 B1 直达。", "info", 6500);
     window.setTimeout(() => {
       if (isWorldActive()) {
         showToast("地图已放大 · 步行 1.5 m/s", "镜头拉近，人物保留可读大小。跟着脚下的金色光环和“阿远”名牌走；点击地图会绕开建筑，路远就找 铁 / 巴 站牌。", "info", 7200);
@@ -3749,7 +3910,7 @@
             </div>
             <div class="help-block wide">
               <h4><svg><use href="#i-pin"/></svg>走路与乘车</h4>
-              <p>全城步行固定为 <b>1.5 m/s</b>：150 米街道要走 100 秒。地图按 <b>2 单位 = 1 米</b> 绘制，整张地图约 1.6 × 1.1 公里；镜头拉近、建筑和道路按米数放大，主地图人物保留可读大小。</p>
+              <p>全城步行固定为 <b>1.5 m/s</b>（游戏内移动速度，手感不变）。地图按真实经纬度压缩约 <b>1:10</b> 绘制，任务和手账上的距离一律显示为真实米/公里；镜头拉近、建筑和道路按米数放大，主地图人物保留可读大小。</p>
               <p>进入店铺、医院、住处或室内工作点时，会先看到一间<b>箱庭内景</b>：柜台、店员、门和“你”都在同一张剖面图里，再在下方办理具体事情。</p>
               <p>点击地面会自动绕开建筑，过江只走桥。地铁“铁”和公交“巴”站牌按 <kbd>E</kbd> 进站，车费从现金扣，车程会跳过站间步行。</p>
             </div>
@@ -3904,7 +4065,13 @@
     if (interiorMode) leaveInterior();
     releasePointerLock();
     updateFpsUi();
-    try { localStorage.removeItem(SAVE_KEY); } catch (err) { /* noop */ }
+    // 胜利结局保留存档（stallRented + ending 标记在档）：刷新/重进看到的是结局而不是"继续生活"，
+    // 也不会因为存档被删而丢失"已经付过 ¥2500"的事实。失败结局仍按旧行为清档。
+    const keepEndingSave = success && !!(state.flags && state.flags.stallRented);
+    try {
+      if (keepEndingSave) localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+      else localStorage.removeItem(SAVE_KEY);
+    } catch (err) { /* noop */ }
     dom.endingScreen.classList.toggle("failure", !success);
     dom.endingScreen.classList.remove("is-hidden");
     dom.endingArt.innerHTML = endingArtSvg(success);
@@ -4020,6 +4187,10 @@
     if (poi.kind === "transit") {
       const stop = TRANSIT_STOP_BY_ID[poi.transitStopId];
       if (stop && stop.modes.includes("metro") && interiorAvailable() && Interior3D.enterMetro) {
+        // 地铁+公交合并站：先让玩家选"进地铁站厅"还是"等公交"，
+        // 否则合并站只会进地铁厅，公交票在 3D 主路径下无处可买。
+        const busStop = stop.modes.includes("bus") && computeTransitRoutes("bus", stop.id).length > 0;
+        if (busStop) { openTransitModeChoice(poi, stop); return; }
         if (enterMetroStation(poi)) return;
       }
       return openTransitStop(poi.transitStopId);
@@ -4059,13 +4230,20 @@
 
   function openAmenity(poi) {
     if (poi.amenity === "toilet") {
-      if (state) {
-        state.stamina = clamp(state.stamina + 4, 0, maxStamina());
-        saveGame(true);
-        updateHUD(true);
+      if (!state) return;
+      // 每日 1 次 + 10 分钟冷却：不能再靠连按把体力从 10 刷到 58（flag 随存档持久化）
+      if (Number(state.flags.toiletUsedDay) === state.day) {
+        showToast("今天用过了", `公厕每天只开放一次。第 ${state.day} 天已经洗过脸了，明天再来。`, "info", 3000);
+        return;
       }
+      state.flags.toiletUsedDay = state.day;
+      advanceGameTime(10);
+      if (!state || state.phase !== "playing") return;
+      state.stamina = clamp(state.stamina + 4, 0, maxStamina());
+      saveGame(true);
+      updateHUD(true);
       if (window.Audio3D) Audio3D.play("drip");
-      showToast("公共厕所", "洗了把脸，清爽一点。体力 +4。", "success", 2600);
+      showToast("公共厕所", "洗了把脸，清爽一点。体力 +4 · 花了 10 分钟。", "success", 3000);
       return;
     }
     showToast(poi.name, "用了一下。", "info", 2000);
@@ -4710,6 +4888,40 @@
     });
   }
 
+  // 合并站（地铁+公交同站）入口选择：地铁走 3D 站厅，公交复用 openTransitStop 的公交页签
+  function openTransitModeChoice(poi, stop) {
+    if (!state || !poi || !stop) return;
+    const busOpen = transitModeOpen(D.TRANSIT_MODES.bus);
+    const metroOpen = transitModeOpen(D.TRANSIT_MODES.metro);
+    openModal(`
+      <div class="modal-sheet menu-panel">
+        ${modalHead("公共交通", stop.name, "这一站地铁和公交都停。")}
+        <div class="modal-body">
+          <p class="intro-quote">往地下走是地铁站厅，自助售票机在闸机前面；站牌下等的是公交，上车再投币。<small>地铁 ${escapeHTML(D.TRANSIT_MODES.metro.openLabel)} · 公交 ${escapeHTML(D.TRANSIT_MODES.bus.openLabel)}</small></p>
+          <p class="modal-note">选择一种走法。两边都能买到去目的地的票。</p>
+          <div class="modal-actions" style="flex-wrap:wrap;">
+            <button class="btn btn-ghost" data-close>先不坐</button>
+            <button class="btn" id="chooseBus" ${busOpen ? "" : "disabled"}>等公交 · ${busOpen ? "有班次" : "已收车"}</button>
+            <button class="btn btn-primary" id="chooseMetro" ${metroOpen ? "" : "disabled"}>进地铁站厅${metroOpen ? "" : " · 已收车"}</button>
+          </div>
+        </div>
+      </div>`, {
+      className: "transit-modal",
+      onMount: (root) => {
+        const busBtn = root.querySelector("#chooseBus");
+        if (busBtn) busBtn.addEventListener("click", () => {
+          closeModal(true);
+          openTransitStop(stop.id, "bus");
+        });
+        const metroBtn = root.querySelector("#chooseMetro");
+        if (metroBtn) metroBtn.addEventListener("click", () => {
+          closeModal(true);
+          if (!enterMetroStation(poi)) openTransitStop(stop.id);
+        });
+      }
+    });
+  }
+
   function rideTransit(stop, route, modeId) {
     if (!state || !route) return;
     const mode = D.TRANSIT_MODES[modeId];
@@ -4896,14 +5108,17 @@
         if (waitBtn) {
           waitBtn.addEventListener("click", () => {
             closeModal(true);
-            timeSkip({
-              kicker: "等一等",
-              title: `${job.place} · 门口`,
-              text: `你在附近消磨了一会儿。${wait > 60 ? "广州的日头慢慢移过骑楼。" : "开门的时间快到了。"}`,
-              minutes: wait,
-              onDone: () => {
-                if (state && state.phase === "playing") openJobOffer(job);
-              }
+            // 等开工前先预估饿伤/病情：会等死时先确认，不能"为了上工先等死"
+            guardedWait(wait, () => {
+              timeSkip({
+                kicker: "等一等",
+                title: `${job.place} · 门口`,
+                text: `你在附近消磨了一会儿。${wait > 60 ? "广州的日头慢慢移过骑楼。" : "开门的时间快到了。"}`,
+                minutes: wait,
+                onDone: () => {
+                  if (state && state.phase === "playing") openJobOffer(job);
+                }
+              });
             });
           });
         }
@@ -5296,12 +5511,15 @@
           const waitBtn = root.querySelector("#shopWait");
           if (waitBtn) waitBtn.addEventListener("click", () => {
             closeModal(true);
-            timeSkip({
-              kicker: "等开门",
-              title: shop.name,
-              text: "你在门口站了一会儿，看完了一条街的人来人往。",
-              minutes: wait,
-              onDone: () => { if (state && state.phase === "playing") openShop(shopId); }
+            // 等开门前同样做生命保护：4 小时不吃不喝也可能等死
+            guardedWait(wait, () => {
+              timeSkip({
+                kicker: "等开门",
+                title: shop.name,
+                text: "你在门口站了一会儿，看完了一条街的人来人往。",
+                minutes: wait,
+                onDone: () => { if (state && state.phase === "playing") openShop(shopId); }
+              });
             });
           });
         }
@@ -5462,11 +5680,14 @@
         title: "社区义工 · 三小时",
         text: "你帮着搬药箱、指路、把轮椅推回走廊尽头。护士最后给你端来一杯温水。",
         minutes: 180,
-        after: () => {
+        // 先结算治疗与回血，再走三小时：否则 hp<50/带病的人会在 advanceGameTime 里先倒下，
+        // after 被 phase!=="playing" 拦住，治病和回血都不执行（专门坑没钱看病的人）。
+        before: () => {
           if (state.illness) cureIllness(true);
           state.hp = clamp(state.hp + 22, 0, 100);
           state.hunger = clamp(state.hunger - 8, 0, 100);
           state.flags["volunteered_" + state.day] = true;
+          updateHUD(true);
           saveGame(true);
         },
         onDone: () => {
@@ -6491,6 +6712,8 @@
   // =========================================================
   function openFinalStall() {
     if (!state) return;
+    // 已经租下（含旧档/刷新前落档）：不再走付款流程，直接进结局
+    if (state.flags.stallRented) { endGame(true, "文明路 · 小档口"); return; }
     const aunt = { name: "芬姐", role: "文明路 · 档口房东", initial: "芬", tone: "warm" };
     if (state.stage < 2) {
       startDialogue({
@@ -6536,20 +6759,7 @@
         {
           label: "“我签。我想喺度开一间肠粉铺。”",
           tag: "−¥2500",
-          action: () => {
-            if (state.money < 2500) return false;
-            state.money -= 2500;
-            state.stats.spent += 2500;
-            setFlag("stallRented", true);
-            updateHUD(true);
-            saveGame(true);
-            return dialogueLine(aunt, "芬姐在收据上盖了一个红印，把钥匙推过来。\n“听日去街道办登记。垃圾记得分类，煲汤唔好摆出门口。”\n她停了停，又说：“后生仔，恭喜你。唔系恭喜你租咗铺，系恭喜你捱到今日。”", [
-              {
-                label: "接过钥匙，拉开卷闸门。",
-                action: () => { endDialogue(); return false; }
-              }
-            ], () => beginFinalScene());
-          }
+          action: () => settleFinalRent()
         },
         {
           label: "“再让我谂一晚。”",
@@ -6559,21 +6769,25 @@
     });
   }
 
-  function beginFinalScene() {
-    if (!state || state.flags.endingSceneStarted) return;
-    setFlag("endingSceneStarted", true);
-    window.setTimeout(() => {
-      if (!state || state.phase !== "playing" || endingOpen) return;
-      if (dialogueOpen) endDialogue(true);
-      timeSkip({
-        kicker: "数月之后",
-        title: "文明路 · 清晨",
-        text: "卷闸门拉起，白汽从蒸炉里升上来。广州的早市，刚刚开始。",
-        minutes: 0,
-        duration: 3000,
-        onDone: () => endGame(true)
-      });
-    }, 220);
+  // ¥2500 档口：即时结算（扣钱/落档/结局全部当场完成），3 秒过渡动画不再参与状态推进。
+  // 先 saveGame 再 endGame(true)：即使付款后 1 秒内刷新/重进，存档里 stallRented+ending 都在，
+  // 既不会重复扣钱，也不会丢结局。
+  function settleFinalRent() {
+    if (!state || state.phase !== "playing") return false;
+    if (state.flags.stallRented) {
+      // 旧档里已经付过钱（或刷新前已落档）：直接进结局，不再要求付第二次
+      endGame(true, "文明路 · 小档口");
+      return false;
+    }
+    if (state.money < 2500) return false;
+    state.money -= 2500;
+    state.stats.spent += 2500;
+    setFlag("stallRented", true);
+    state.ending = { success: true, reason: "文明路 · 小档口", day: state.day, at: Date.now() };
+    updateHUD(true);
+    saveGame(true);
+    endGame(true, "文明路 · 小档口");
+    return false;
   }
 
   // =========================================================
@@ -6615,6 +6829,9 @@
     let input = [];
     let locked = true;
     let roundActive = false;
+    // 退出成本记录：真正开始上工后中途关掉，也计班次与体力/工时成本
+    let started = false;
+    let completed = false;
     const dims = [
       { name: "虾饺", code: "虾" },
       { name: "烧卖", code: "卖" },
@@ -6656,7 +6873,10 @@
         </div>
       </div>`;
     openModal(html, {
-      onClose: () => { timers.forEach(t => clearTimeout(t)); }
+      onClose: () => {
+        timers.forEach(t => clearTimeout(t));
+        if (started && !completed) abandonJob(job);
+      }
     });
     const root = dom.modalContent;
     const startBtn = root.querySelector("#dsStart");
@@ -6672,6 +6892,7 @@
     });
     startBtn.addEventListener("click", () => {
       if (!miniAlive(token)) return;
+      started = true;
       ready.classList.add("is-hidden");
       game.classList.remove("is-hidden");
       round = 0;
@@ -6743,6 +6964,7 @@
     }
     function finishDimsum() {
       if (!miniAlive(token)) return;
+      completed = true;
       const mult = 0.55 + successes * 0.26;
       const pay = Math.max(70, Math.round((job.basePay * mult) / 5) * 5);
       const grade = successes === 3 ? "利落" : successes === 2 ? "上手" : successes === 1 ? "生手" : "手忙脚乱";
@@ -6777,6 +6999,9 @@
     let lastTime = 0;
     let hitLocked = false;
     const timers = [];
+    // 退出成本记录：开唱/举相机后中途退出也计班次与成本
+    let started = false;
+    let completed = false;
     const later = (fn, ms) => { const id = window.setTimeout(() => { if (miniAlive(token)) fn(); }, ms); timers.push(id); return id; };
     const activeGlyph = isBusking ? "唱" : "拍";
     const heading = isBusking ? "跟住拍子，唱畀条街听" : "等一束落喺人身上嘅光";
@@ -6823,6 +7048,7 @@
         if (raf) cancelAnimationFrame(raf);
         timers.forEach(t => clearTimeout(t));
         document.removeEventListener("keydown", onSpace);
+        if (started && !completed) abandonJob(job);
       }
     });
     const root = dom.modalContent;
@@ -6836,6 +7062,7 @@
     const scoreEl = root.querySelector("#tScore");
     const progressEl = root.querySelector("#tProgress");
     root.querySelector("#tStart").addEventListener("click", () => {
+      started = true;
       root.querySelector("#tReady").classList.add("is-hidden");
       root.querySelector("#tGame").classList.remove("is-hidden");
       round = 0;
@@ -6910,6 +7137,7 @@
     }
     function finishTiming() {
       if (!miniAlive(token)) return;
+      completed = true;
       if (raf) cancelAnimationFrame(raf);
       let base;
       let mult;
@@ -6965,6 +7193,9 @@
     let correct = 0;
     let lock = false;
     const timers = [];
+    // 展馆题面一打开就已经随机生成，退出即算放弃这一班（防止反复退出重开刷到熟题）
+    let started = true;
+    let completed = false;
     const later = (fn, ms) => { const id = window.setTimeout(() => { if (miniAlive(token)) fn(); }, ms); timers.push(id); return id; };
     const html = `
       <div class="modal-sheet">
@@ -6986,7 +7217,12 @@
           <div class="modal-actions"><button class="btn" data-close>临阵脱逃</button></div>
         </div>
       </div>`;
-    openModal(html, { onClose: () => timers.forEach(t => clearTimeout(t)) });
+    openModal(html, {
+      onClose: () => {
+        timers.forEach(t => clearTimeout(t));
+        if (started && !completed) abandonJob(job);
+      }
+    });
     const root = dom.modalContent;
     const progress = root.querySelector("#qProgress");
     const prompt = root.querySelector("#qPrompt");
@@ -7027,6 +7263,7 @@
       });
     }
     function finishQuiz() {
+      completed = true;
       const mult = 0.78 + correct * 0.11;
       const bonus = correct === 4 ? 20 : 0;
       const pay = Math.min(300, Math.max(180, Math.round((job.basePay * mult + bonus) / 5) * 5));
@@ -7067,6 +7304,9 @@
     let raf = null;
     let roundStart = 0;
     let timers = [];
+    // 退出成本记录：戴上手套开始分拣后中途退出也计班次与成本
+    let started = false;
+    let completed = false;
     const later = (fn, ms) => { const id = window.setTimeout(() => { if (miniAlive(token)) fn(); }, ms); timers.push(id); return id; };
     const html = `
       <div class="modal-sheet">
@@ -7106,6 +7346,7 @@
       onClose: () => {
         if (raf) cancelAnimationFrame(raf);
         timers.forEach(t => clearTimeout(t));
+        if (started && !completed) abandonJob(job);
       }
     });
     const root = dom.modalContent;
@@ -7118,6 +7359,7 @@
     const bins = [...root.querySelectorAll(".sort-bin")];
     bins.forEach(btn => btn.addEventListener("click", () => chooseZone(btn.dataset.zone)));
     root.querySelector("#sStart").addEventListener("click", () => {
+      started = true;
       root.querySelector("#sReady").classList.add("is-hidden");
       root.querySelector("#sGame").classList.remove("is-hidden");
       beginParcel();
@@ -7191,6 +7433,7 @@
       }, 620);
     }
     function finishSorting() {
+      completed = true;
       const mult = 0.5 + (correct / 8) * 0.85;
       const perfect = correct === 8 ? 20 : 0;
       const pay = Math.max(100, Math.min(260, Math.round((job.basePay * mult + perfect) / 5) * 5));
@@ -7218,6 +7461,24 @@
   // ---------------------------------------------------------
   // Job completion
   // ---------------------------------------------------------
+  // 小游戏中途退出：也计入班次与体力/工时成本（防止"退出重开刷随机题面/失败零成本"）。
+  // 只扣一半工时（人确实到了、干到一半走了），但体力/饱食与当日班次按整班计。
+  function abandonJob(job) {
+    if (!state || state.phase !== "playing" || !job) return;
+    activeMini = null;
+    miniToken += 1;
+    recordJobShift(job);
+    state.stats.failedJobs = (state.stats.failedJobs || 0) + 1;
+    advanceGameTime(Math.max(5, Math.round((job.duration || 60) * 0.5)));
+    if (!state || state.phase !== "playing") return;
+    state.stamina = clamp(state.stamina - (job.staminaCost || 0), 0, maxStamina());
+    state.hunger = clamp(state.hunger - (job.hungerCost || 0), 0, 100);
+    state.player.moving = false;
+    updateHUD(true);
+    saveGame(true);
+    showToast("半途走了", `${job.place}这一班算半个工：今日班次已计入，体力 −${job.staminaCost || 0}、饱食 −${job.hungerCost || 0}。`, "danger", 4600);
+  }
+
   function finishJob(job, result) {
     if (!state || state.phase !== "playing") return;
     activeMini = null;
@@ -7318,7 +7579,9 @@
   }
   function remainingDeliveryMinutes(ad) {
     if (!ad) return 0;
-    return ad.deadlineAbs - absoluteGameMinutes();
+    const deadlineAbs = finiteNumber(ad.deadlineAbs, NaN);
+    const remaining = deadlineAbs - absoluteGameMinutes();
+    return Number.isFinite(remaining) ? remaining : 0;
   }
   function nextDeliveryStop(ad) {
     if (!ad) return null;
