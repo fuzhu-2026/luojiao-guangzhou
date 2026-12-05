@@ -51,7 +51,7 @@
     { id: "zhenhai", name: "镇海楼", lat: 23.1465, lng: 113.2635, draw: "zhenhai", labelY: 0, footprint: { w: 30, h: 40 } },
     { id: "sacred-heart", name: "石室圣心大教堂", lat: 23.1165, lng: 113.2595, draw: "cathedral", labelY: 0, footprint: { w: 40, h: 60 } },
     { id: "customs", name: "粤海关大钟楼", lat: 23.1095, lng: 113.2455, draw: "customs", labelY: 0, footprint: { w: 40, h: 30 } },
-    { id: "haixinsha", name: "海心沙", lat: 23.1120, lng: 113.3210, draw: "haixinsha", labelY: 0, footprint: { w: 160, h: 90 } },
+    { id: "haixinsha", name: "海心沙", lat: 23.1141, lng: 113.3198, draw: "haixinsha", labelY: 0, footprint: { w: 160, h: 90 } },
     { id: "opera", name: "广州大剧院", lat: 23.1160, lng: 113.3255, draw: "opera", labelY: 0, footprint: { w: 120, h: 80 } },
     { id: "haizhu-bridge", name: "海珠桥", lat: 23.1115, lng: 113.2545, draw: "bridge", labelY: 0, footprint: null },
     { id: "museum", name: "广东省博物馆", lat: 23.1165, lng: 113.3235, draw: "opera", labelY: 0, footprint: { w: 100, h: 80 } },
