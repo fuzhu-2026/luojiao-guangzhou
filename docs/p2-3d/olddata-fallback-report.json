@@ -1,0 +1,26 @@
+{
+  "mode": {
+    "ready": true,
+    "riverPolyline": false,
+    "bridges": 9,
+    "colliders": 1377
+  },
+  "fpsRuns": [
+    {
+      "avgFps": 153.7,
+      "medianMs": 6.1,
+      "p95Ms": 12.1
+    },
+    {
+      "avgFps": 162.4,
+      "medianMs": 6.1,
+      "p95Ms": 6.2
+    },
+    {
+      "avgFps": 157.1,
+      "medianMs": 6.1,
+      "p95Ms": 12
+    }
+  ],
+  "errors": []
+}
