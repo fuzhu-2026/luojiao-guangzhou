@@ -1590,15 +1590,74 @@
     return true;
   }
 
+  // ---------------------------------------------------------
+  // POI 空间分桶（按距离预筛 / 缓存）
+  // updateNearest 每帧、updateProximity 每帧、3D/2D POI 标记每帧都要遍历全部
+  // POI（136 个），其中绝大多数离玩家很远。按 96 世界单位分桶后，只查邻近
+  // 若干桶；结果按原始索引升序返回，保证绘制/判定顺序与原实现一致。
+  // 网格在首次查询时构建（此时 prepareWorldPositions 已把 POI 移到可达点）。
+  // ---------------------------------------------------------
+  const POI_GRID_CELL = 96;
+  let poiGrid = null;
+  let poiGridCols = 0;
+  let poiGridRows = 0;
+  let poiIndexById = null;
+  const poiQueryScratch = [];
+
+  function ensurePoiGrid() {
+    if (poiGrid) return poiGrid;
+    const cols = Math.ceil(D.WORLD.w / POI_GRID_CELL) + 1;
+    const rows = Math.ceil(D.WORLD.h / POI_GRID_CELL) + 1;
+    const grid = new Array(cols * rows);
+    poiIndexById = Object.create(null);
+    D.POIS.forEach((poi, idx) => {
+      const gx = Math.max(0, Math.min(cols - 1, Math.floor(poi.x / POI_GRID_CELL)));
+      const gy = Math.max(0, Math.min(rows - 1, Math.floor(poi.y / POI_GRID_CELL)));
+      const key = gy * cols + gx;
+      if (!grid[key]) grid[key] = [];
+      grid[key].push(idx);
+      if (poi.id) poiIndexById[poi.id] = idx;
+    });
+    poiGrid = grid;
+    poiGridCols = cols;
+    poiGridRows = rows;
+    return grid;
+  }
+
+  // 返回 (x,y) 半径 range 内的 POI 原始索引（升序）。返回内部复用数组，调用方只读。
+  function queryPoiGrid(x, y, range) {
+    ensurePoiGrid();
+    const out = poiQueryScratch;
+    out.length = 0;
+    const r = Math.max(0, range);
+    const x0 = Math.max(0, Math.floor((x - r) / POI_GRID_CELL));
+    const x1 = Math.min(poiGridCols - 1, Math.floor((x + r) / POI_GRID_CELL));
+    const y0 = Math.max(0, Math.floor((y - r) / POI_GRID_CELL));
+    const y1 = Math.min(poiGridRows - 1, Math.floor((y + r) / POI_GRID_CELL));
+    for (let gy = y0; gy <= y1; gy++) {
+      for (let gx = x0; gx <= x1; gx++) {
+        const list = poiGrid[gy * poiGridCols + gx];
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) out.push(list[i]);
+      }
+    }
+    if (out.length > 1) out.sort((a, b) => a - b);
+    return out;
+  }
+
   function findNearestPoi(range) {
     if (!state) return null;
-    let best = null;
+    const px = state.player.x;
+    const py = state.player.y;
     let bestD = range || INTERACT_RANGE;
-    D.POIS.forEach(poi => {
-      if (!poiVisible(poi)) return;
-      const d = dist(state.player.x, state.player.y, poi.x, poi.y);
+    let best = null;
+    const idxs = queryPoiGrid(px, py, bestD);
+    for (let k = 0; k < idxs.length; k++) {
+      const poi = D.POIS[idxs[k]];
+      if (!poiVisible(poi)) continue;
+      const d = dist(px, py, poi.x, poi.y);
       if (d < bestD) { bestD = d; best = poi; }
-    });
+    }
     return best;
   }
 
@@ -1676,18 +1735,21 @@
       }
     });
 
-    D.POIS.forEach(poi => {
-      if (poi.kind !== "job") return;
+    // 活路发现：只检查 84 单位内的 POI（空间分桶预筛，原实现每帧遍历全部 POI）
+    const jobIdxs = queryPoiGrid(px, py, 84);
+    for (let k = 0; k < jobIdxs.length; k++) {
+      const poi = D.POIS[jobIdxs[k]];
+      if (poi.kind !== "job") continue;
       const job = D.JOBS[poi.jobId];
-      if (!job || state.knownJobs[poi.jobId]) return;
-      if (job.requires && !state.flags[job.requires]) return;
+      if (!job || state.knownJobs[poi.jobId]) continue;
+      if (job.requires && !state.flags[job.requires]) continue;
       if (dist(px, py, poi.x, poi.y) < 84) {
         state.knownJobs[poi.jobId] = true;
         const tone = job.id === "sorting" ? "work" : "money";
         showToast(`发现活路 · ${job.name}`, `${job.place} · ${job.scheduleLabel}`, tone);
         updateHUD(true);
       }
-    });
+    }
     updateNearest();
   }
 
@@ -1871,18 +1933,58 @@
   // ---------------------------------------------------------
   // HUD
   // ---------------------------------------------------------
+  // 屏幕边缘任务指引（updateHUD 全量与「值未变」快速路径共用）
+  let edgeHintArrow = null;
+  let edgeHintSmall = null;
+  function updateScreenEdgeHint() {
+    if (!state || !dom.screenEdgeHint) return;
+    const targetPoi = getQuestTargetPoi();
+    const edge = getEdgeHintPosition(targetPoi);
+    const hint = dom.screenEdgeHint;
+    if (edge) {
+      if (hint.__hudEdgeHidden !== false) {
+        hint.classList.remove("is-hidden");
+        hint.__hudEdgeHidden = false;
+      }
+      const left = edge.x + "px";
+      const top = edge.y + "px";
+      if (hint.__hudEdgeLeft !== left) { hint.__hudEdgeLeft = left; hint.style.left = left; }
+      if (hint.__hudEdgeTop !== top) { hint.__hudEdgeTop = top; hint.style.top = top; }
+      if (!edgeHintArrow) edgeHintArrow = hint.querySelector("span");
+      if (edgeHintArrow) {
+        const rot = `rotate(${edge.angle + Math.PI / 2}rad)`;
+        if (edgeHintArrow.__hudRot !== rot) { edgeHintArrow.__hudRot = rot; edgeHintArrow.style.transform = rot; }
+      }
+      if (!edgeHintSmall) edgeHintSmall = hint.querySelector("small");
+      if (edgeHintSmall) {
+        const label = targetPoi.short || targetPoi.name;
+        if (edgeHintSmall.__hudText !== label) { edgeHintSmall.__hudText = label; edgeHintSmall.textContent = label; }
+      }
+    } else if (hint.__hudEdgeHidden !== true) {
+      hint.classList.add("is-hidden");
+      hint.__hudEdgeHidden = true;
+    }
+  }
+
   function updateHUD(force) {
     if (!state) return;
     updateNearest();
-    const now = performance.now();
+    // 值签名：只有签名变化（或 force）才做整轮 HUD 写入；未变化时只刷新
+    // 随位置/朝向连续变化的轻量项。updateHUD 由主循环每 0.1s 调用一次，
+    // 原来即使玩家站着不动也每 100ms 重写约 15 个 DOM 文本/样式。
     const signature = [
       state.day, Math.floor(state.minuteOfDay), Math.round(state.money), Math.round(state.hp),
       Math.round(state.hunger), Math.round(state.stamina), state.illness ? state.illness.id : "",
       state.stage, uniqueJobCount(), discoveredCount(), state.weather, state.minuteOfDay < 1 ? "x" : "",
-      state.player.moving ? (isRunningNow ? "r" : "w") : "s", currentSpeedMps.toFixed(1)
+      state.player.moving ? (isRunningNow ? "r" : "w") : "s", currentSpeedMps.toFixed(1),
+      Math.round(state.player.x), Math.round(state.player.y),
+      state.activeDelivery ? Math.ceil(remainingDeliveryMinutes(state.activeDelivery)) : ""
     ].join("|");
-    if (!force && signature === lastHudSignature && now % 700 < 200) {
-      // still refresh location arrow below cheaply
+    if (!force && signature === lastHudSignature) {
+      refreshHudLocation();
+      updateInteractionHint();
+      updateScreenEdgeHint();
+      return;
     }
     lastHudSignature = signature;
     const weather = weatherData();
@@ -1922,20 +2024,7 @@
     renderQuest();
     renderDeliveryHud();
     renderWalkHud();
-
-    const targetPoi = getQuestTargetPoi();
-    const edge = getEdgeHintPosition(targetPoi);
-    if (edge) {
-      dom.screenEdgeHint.classList.remove("is-hidden");
-      dom.screenEdgeHint.style.left = edge.x + "px";
-      dom.screenEdgeHint.style.top = edge.y + "px";
-      const arrow = dom.screenEdgeHint.querySelector("span");
-      if (arrow) arrow.style.transform = `rotate(${edge.angle + Math.PI / 2}rad)`;
-      const small = dom.screenEdgeHint.querySelector("small");
-      if (small) small.textContent = targetPoi.short || targetPoi.name;
-    } else {
-      dom.screenEdgeHint.classList.add("is-hidden");
-    }
+    updateScreenEdgeHint();
     updateInteractionHint();
     if (dom.deliveryHud && !state.activeDelivery) dom.deliveryHud.classList.add("is-hidden");
   }
@@ -2269,8 +2358,20 @@
     const t = now / 1000;
     const target = getQuestTargetPoi();
     const p = state.player;
-    D.POIS.forEach(poi => {
-      if (!poiVisible(poi)) return;
+    // 空间分桶预筛（原实现每帧遍历全部 136 个 POI）：普通标记有效距离 ≤220，
+    // 任务目标单独放宽到 1200；按原始索引升序处理，绘制先后顺序不变。
+    const idxs = queryPoiGrid(p.x, p.y, 230);
+    if (target && target.id && poiIndexById) {
+      const ti = poiIndexById[target.id];
+      if (ti !== undefined && idxs.indexOf(ti) < 0) {
+        idxs.push(ti);
+        idxs.sort((a, b) => a - b);
+      }
+    }
+    for (let k = 0; k < idxs.length; k++) {
+      const poi = D.POIS[idxs[k]];
+      if (!poi) continue;
+      if (!poiVisible(poi)) continue;
       const d = dist(p.x, p.y, poi.x, poi.y);
       const job = poi.kind === "job" ? D.JOBS[poi.jobId] : null;
       const known = !job || !!state.knownJobs[job.id];
@@ -2279,10 +2380,10 @@
       const isTarget = target && target.id === poi.id;
       // 普通 POI 只画视野前方近处；任务目标放宽
       const range = isTarget ? 1200 : (isNearest ? 220 : 160);
-      if (d > range) return;
-      if (poi.kind === "transit" && !isNearest && !isTarget && d > 120) return;
+      if (d > range) continue;
+      if (poi.kind === "transit" && !isNearest && !isTarget && d > 120) continue;
       const pr = View3D.project(poi.x, 8, poi.y);
-      if (!pr.front || !pr.visible) return;
+      if (!pr.front || !pr.visible) continue;
       if (!known && !isNearest && !isTarget && poi.kind === "job") {
         ctx.save();
         ctx.globalAlpha = 0.32;
@@ -2294,7 +2395,7 @@
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
-        return;
+        continue;
       }
       const fade = isTarget || isNearest ? 1 : clamp(1.3 - d / range, 0.3, 1);
       ctx.save();
@@ -2302,7 +2403,7 @@
       ctx.globalAlpha = fade;
       drawOnePoiMarker(ctx, { x: 0, y: 0, kind: poi.kind, tone: poi.tone, icon: poi.icon, name: poi.name, short: poi.short }, job, known, locked, isNearest, isTarget, d, t, timeInfo);
       ctx.restore();
-    });
+    }
     if (state.activeDelivery) {
       const next = state.activeDelivery.stops.find(s => !s.done);
       if (next) {
@@ -2512,9 +2613,16 @@
   function drawPoiMarkers(ctx, now, timeInfo) {
     const t = now / 1000;
     const target = getQuestTargetPoi();
-    D.POIS.forEach(poi => {
-      if (!poiVisible(poi)) return;
-      if (!isOnScreen(poi.x, poi.y, 200)) return;
+    // 空间分桶预筛（原实现每帧遍历全部 POI，再用屏幕坐标过滤）：
+    // 屏幕可见范围对应的世界半径之外不可能被绘制，直接不遍历。
+    const pp = state.player;
+    const viewR = Math.hypot(window.innerWidth, window.innerHeight) / 2 / Math.max(0.2, cam.zoom) + 220;
+    const idxs = queryPoiGrid(pp.x, pp.y, viewR);
+    for (let k = 0; k < idxs.length; k++) {
+      const poi = D.POIS[idxs[k]];
+      if (!poi) continue;
+      if (!poiVisible(poi)) continue;
+      if (!isOnScreen(poi.x, poi.y, 200)) continue;
       const job = poi.kind === "job" ? D.JOBS[poi.jobId] : null;
       const known = !job || !!state.knownJobs[job.id];
       const locked = job && job.requires && !state.flags[job.requires];
@@ -2524,7 +2632,7 @@
       if (poi.kind === "transit" && !isNearest && !isTarget && d > 120) {
         // Distant stops live on the printed transit overlay; only nearby
         // entrances need a full floating marker.
-        return;
+        continue;
       }
       const ui = screenUiScale();
       ctx.save();
@@ -2544,11 +2652,11 @@
         ctx.setLineDash([]);
         ctx.restore();
         ctx.restore();
-        return;
+        continue;
       }
       drawOnePoiMarker(ctx, poi, job, known, locked, isNearest, isTarget, d, t, timeInfo);
       ctx.restore();
-    });
+    }
     // edges of delivery route
     if (state.activeDelivery) {
       const next = state.activeDelivery.stops.find(s => !s.done);
@@ -3390,6 +3498,7 @@
   function closeModal(silent) {
     if (!modalOpen) return;
     if (!silent && window.Audio3D) Audio3D.play("close");
+    jmCancelPendingRender();
     const cleanup = modalCleanup;
     modalCleanup = null;
     modalOpen = false;
@@ -5551,9 +5660,23 @@
   // ---------------------------------------------------------
   // 手账全图：缩放 / 平移 / 点击目的地
   // ---------------------------------------------------------
+  // 手账大图拖拽合帧：pointermove 可能一帧内触发多次，原实现每个事件都同步
+  // 重绘整张大图（拖拽 30 次移动 = 30 次重绘 + 主线程阻塞）；改为每帧最多重绘一次。
+  let jmRenderRaf = 0;
   function jmRequestRender() {
     if (!jmCanvasRef || !document.body.contains(jmCanvasRef)) return;
-    renderJournalMap(jmCanvasRef);
+    if (jmRenderRaf) return;
+    jmRenderRaf = requestAnimationFrame(() => {
+      jmRenderRaf = 0;
+      if (!jmCanvasRef || !document.body.contains(jmCanvasRef)) return;
+      renderJournalMap(jmCanvasRef);
+    });
+  }
+  function jmCancelPendingRender() {
+    if (jmRenderRaf) {
+      cancelAnimationFrame(jmRenderRaf);
+      jmRenderRaf = 0;
+    }
   }
 
   function jmClampPan() {

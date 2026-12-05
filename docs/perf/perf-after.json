@@ -1,0 +1,1281 @@
+{
+  "tag": "after",
+  "root": "D:\\test\\lj_s5",
+  "startedAt": "2026-12-05T16:02:14.144Z",
+  "env": {
+    "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "headless": true,
+    "viewport": [
+      1440,
+      900
+    ],
+    "deviceScaleFactor": 1,
+    "node": "v24.18.0",
+    "mode": "both",
+    "seconds": 10
+  },
+  "errors": [
+    "[expected-2d-fallback] THREE.WebGLRenderer: Error creating WebGL context.",
+    "[expected-2d-fallback] [Interior3D] 初始化失败，回退旧箱庭。 Error: Error creating WebGL context.\n    at new ws (file:///D:/test/lj_s5/vendor/three.min.js:6:337663)\n    at new SharedRenderer (file:///D:/test/lj_s5/js/interior3d.js:24:20)\n    at Object.init (file:///D:/test/lj_s5/js/interior3d.js:50:18)\n    at bindEvents (file:///D:/test/lj_s5/js/game.js:503:24)\n    at init (file:///D:/test/lj_s5/js/game.js:391:5)\n    at file:///D:/test/lj_s5/js/game.js:8040:3\n    at file:///D:/test/lj_s5/js/game.js:8041:3",
+    "[expected-2d-fallback] THREE.WebGLRenderer: Error creating WebGL context.",
+    "[expected-2d-fallback] [View3D] WebGL 初始化失败，回退 2D 俯视。 Error: Error creating WebGL context.\n    at new ws (file:///D:/test/lj_s5/vendor/three.min.js:6:337663)\n    at new SharedRenderer (file:///D:/test/lj_s5/js/interior3d.js:24:20)\n    at new Wrapped (eval at evaluate (:370:30), <anonymous>:8:15)\n    at Object.init (file:///D:/test/lj_s5/js/view3d.js:110:18)\n    at ensureView3D (file:///D:/test/lj_s5/js/game.js:637:19)\n    at file:///D:/test/lj_s5/js/game.js:1029:7"
+  ],
+  "3d": {
+    "mode": "3d",
+    "positions": [
+      {
+        "id": "city-center",
+        "name": "城中心·北京路",
+        "x": 1171,
+        "y": 1200,
+        "yaw": 0,
+        "night": false,
+        "use3d": true,
+        "secs": 10,
+        "frameCount": 1651,
+        "fps": 165.1,
+        "medianFrameMs": 6.1,
+        "p95FrameMs": 6.2,
+        "appCallbacks": 1651,
+        "appCbPerFrame": 1,
+        "appMsPerFrame": 2.186,
+        "appMaxMs": 0,
+        "view3dRenderPerFrame": 1.791,
+        "glRenderPerFrame": 1.338,
+        "crowdUpdatePerFrame": 0.699,
+        "npcsUpdatePerFrame": 0.099,
+        "drawWorldPerFrame": 0,
+        "drawNightGlowPerFrame": 0,
+        "updateAmbientPerFrame": 0.008,
+        "drawMinimapCalls": 97,
+        "drawMinimapMsTotal": 8.4,
+        "counts": {
+          "glRender": 1651,
+          "view3dRender": 1651,
+          "crowdUpdate": 275,
+          "npcsUpdate": 1651,
+          "drawWorld": 0,
+          "drawNightGlow": 0,
+          "drawMinimap": 97,
+          "updateAmbient": 1651
+        },
+        "allocPerFrame": {
+          "newColor": 0,
+          "newMatrix4": 0,
+          "newVector3": 0,
+          "newVector2": 0,
+          "newQuaternion": 0,
+          "newEuler": 0
+        },
+        "dom": {
+          "textWrites": 111,
+          "htmlWrites": 1,
+          "mutations": 227,
+          "attrMutations": 1857,
+          "childMutations": 116,
+          "textWritesPerSec": 11.1,
+          "attrMutationsPerSec": 185.7
+        },
+        "canvas2d": {
+          "gradientsPerSec": 330.2,
+          "drawImagePerSec": 9.6,
+          "fillRectPerSec": 330.2,
+          "fillTextPerSec": 330.2
+        },
+        "hudUpdatesPerSec": 9.7,
+        "stats": {
+          "calls": 110,
+          "triangles": 503814,
+          "geometries": 205,
+          "textures": 16,
+          "programs": 14,
+          "sceneChildren": 193,
+          "sceneObjects": 1214,
+          "meshes": 966,
+          "instancedMeshes": 31,
+          "groups": 244,
+          "groupsVisible": null,
+          "autoUpdate": false,
+          "memory": {
+            "geometries": 205,
+            "textures": 16
+          }
+        },
+        "drawCallTop": [
+          {
+            "key": "Instanced|MeshLambertMaterial|ffffff",
+            "calls": 13,
+            "tris": 345288
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|e8e0cc",
+            "calls": 13,
+            "tris": 1584
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|4d6a56",
+            "calls": 10,
+            "tris": 132
+          },
+          {
+            "key": "Mesh|ShaderMaterial|map",
+            "calls": 9,
+            "tris": 916
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|ffffff",
+            "calls": 9,
+            "tris": 4282
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|2a2622",
+            "calls": 6,
+            "tris": 348
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|4a4f48",
+            "calls": 6,
+            "tris": 72
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|a9553f",
+            "calls": 5,
+            "tris": 60
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|ded2b6",
+            "calls": 4,
+            "tris": 48
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|5f887e",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|994a37",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|cbbfa4",
+            "calls": 2,
+            "tris": 144
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|b7ab90",
+            "calls": 2,
+            "tris": 64
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|b7ab90",
+            "calls": 2,
+            "tris": 456
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|b9a57c",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|3a4a5e",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|d8b48c",
+            "calls": 2,
+            "tris": 280
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|3a4a5e",
+            "calls": 2,
+            "tris": 7200
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|9aa094",
+            "calls": 1,
+            "tris": 31640
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|b8b0a0",
+            "calls": 1,
+            "tris": 11532
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|3f6b7e",
+            "calls": 1,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|cbbfa4",
+            "calls": 1,
+            "tris": 12
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|ded2b6",
+            "calls": 1,
+            "tris": 384
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|d8ddd9",
+            "calls": 1,
+            "tris": 19200
+          }
+        ],
+        "drawCallTotal": 110,
+        "screenshot": "docs/perf/shots-after/3d-city-center.png"
+      },
+      {
+        "id": "old-town",
+        "name": "老城·上下九",
+        "x": 773,
+        "y": 1262,
+        "yaw": 0.35,
+        "night": false,
+        "use3d": true,
+        "secs": 10,
+        "frameCount": 1651,
+        "fps": 165.1,
+        "medianFrameMs": 6.1,
+        "p95FrameMs": 6.2,
+        "appCallbacks": 1652,
+        "appCbPerFrame": 1,
+        "appMsPerFrame": 2.679,
+        "appMaxMs": 0,
+        "view3dRenderPerFrame": 2.224,
+        "glRenderPerFrame": 1.81,
+        "crowdUpdatePerFrame": 0.683,
+        "npcsUpdatePerFrame": 0.091,
+        "drawWorldPerFrame": 0,
+        "drawNightGlowPerFrame": 0,
+        "updateAmbientPerFrame": 0.009,
+        "drawMinimapCalls": 98,
+        "drawMinimapMsTotal": 7.4,
+        "counts": {
+          "glRender": 1652,
+          "view3dRender": 1652,
+          "crowdUpdate": 276,
+          "npcsUpdate": 1652,
+          "drawWorld": 0,
+          "drawNightGlow": 0,
+          "drawMinimap": 98,
+          "updateAmbient": 1652
+        },
+        "allocPerFrame": {
+          "newColor": 0,
+          "newMatrix4": 0,
+          "newVector3": 0,
+          "newVector2": 0,
+          "newQuaternion": 0,
+          "newEuler": 0
+        },
+        "dom": {
+          "textWrites": 1765,
+          "htmlWrites": 1,
+          "mutations": 3540,
+          "attrMutations": 1859,
+          "childMutations": 1770,
+          "textWritesPerSec": 176.5,
+          "attrMutationsPerSec": 185.9
+        },
+        "canvas2d": {
+          "gradientsPerSec": 330.4,
+          "drawImagePerSec": 9.8,
+          "fillRectPerSec": 330.4,
+          "fillTextPerSec": 991.2
+        },
+        "hudUpdatesPerSec": 9.8,
+        "stats": {
+          "calls": 168,
+          "triangles": 505856,
+          "geometries": 250,
+          "textures": 22,
+          "programs": 14,
+          "sceneChildren": 193,
+          "sceneObjects": 1214,
+          "meshes": 966,
+          "instancedMeshes": 31,
+          "groups": 244,
+          "groupsVisible": null,
+          "autoUpdate": false,
+          "memory": {
+            "geometries": 250,
+            "textures": 22
+          }
+        },
+        "drawCallTop": [
+          {
+            "key": "Mesh|MeshLambertMaterial|2a2622",
+            "calls": 21,
+            "tris": 1218
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|ffffff",
+            "calls": 15,
+            "tris": 4270
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|e8e0cc",
+            "calls": 14,
+            "tris": 1596
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|ffffff",
+            "calls": 13,
+            "tris": 345288
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|4a4f48",
+            "calls": 10,
+            "tris": 120
+          },
+          {
+            "key": "Mesh|ShaderMaterial|map",
+            "calls": 9,
+            "tris": 916
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|4d6a56",
+            "calls": 9,
+            "tris": 120
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|5f887e",
+            "calls": 9,
+            "tris": 108
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|d8b48c",
+            "calls": 7,
+            "tris": 980
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|f0ece0",
+            "calls": 5,
+            "tris": 60
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|ded2b6",
+            "calls": 4,
+            "tris": 48
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|5a5f58",
+            "calls": 4,
+            "tris": 48
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|a9553f",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|c46a4a",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|6b8161",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|e8e8e2",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|994a37",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|cbbfa4",
+            "calls": 2,
+            "tris": 144
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|93aaa1",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|b7ab90",
+            "calls": 2,
+            "tris": 64
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|b7ab90",
+            "calls": 2,
+            "tris": 456
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|3a4a5e",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|6d5a42",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|3a4a5e",
+            "calls": 2,
+            "tris": 7200
+          }
+        ],
+        "drawCallTotal": 168,
+        "screenshot": "docs/perf/shots-after/3d-old-town.png"
+      },
+      {
+        "id": "cbd",
+        "name": "珠江新城·花城广场",
+        "x": 2029,
+        "y": 1240,
+        "yaw": 0.15,
+        "night": false,
+        "use3d": true,
+        "secs": 10,
+        "frameCount": 1651,
+        "fps": 165,
+        "medianFrameMs": 6.1,
+        "p95FrameMs": 6.2,
+        "appCallbacks": 1652,
+        "appCbPerFrame": 1,
+        "appMsPerFrame": 2.16,
+        "appMaxMs": 0,
+        "view3dRenderPerFrame": 1.74,
+        "glRenderPerFrame": 1.351,
+        "crowdUpdatePerFrame": 0.666,
+        "npcsUpdatePerFrame": 0.081,
+        "drawWorldPerFrame": 0,
+        "drawNightGlowPerFrame": 0,
+        "updateAmbientPerFrame": 0.007,
+        "drawMinimapCalls": 97,
+        "drawMinimapMsTotal": 7.4,
+        "counts": {
+          "glRender": 1652,
+          "view3dRender": 1652,
+          "crowdUpdate": 275,
+          "npcsUpdate": 1652,
+          "drawWorld": 0,
+          "drawNightGlow": 0,
+          "drawMinimap": 97,
+          "updateAmbient": 1652
+        },
+        "allocPerFrame": {
+          "newColor": 0,
+          "newMatrix4": 0,
+          "newVector3": 0,
+          "newVector2": 0,
+          "newQuaternion": 0,
+          "newEuler": 0
+        },
+        "dom": {
+          "textWrites": 1763,
+          "htmlWrites": 0,
+          "mutations": 3530,
+          "attrMutations": 1855,
+          "childMutations": 1766,
+          "textWritesPerSec": 176.3,
+          "attrMutationsPerSec": 185.5
+        },
+        "canvas2d": {
+          "gradientsPerSec": 495.6,
+          "drawImagePerSec": 9.6,
+          "fillRectPerSec": 330.4,
+          "fillTextPerSec": 826
+        },
+        "hudUpdatesPerSec": 9.7,
+        "stats": {
+          "calls": 119,
+          "triangles": 503352,
+          "geometries": 258,
+          "textures": 24,
+          "programs": 14,
+          "sceneChildren": 193,
+          "sceneObjects": 1214,
+          "meshes": 966,
+          "instancedMeshes": 31,
+          "groups": 244,
+          "groupsVisible": null,
+          "autoUpdate": false,
+          "memory": {
+            "geometries": 258,
+            "textures": 24
+          }
+        },
+        "drawCallTop": [
+          {
+            "key": "Mesh|MeshLambertMaterial|2a2622",
+            "calls": 15,
+            "tris": 870
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|ffffff",
+            "calls": 13,
+            "tris": 345288
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|ffffff",
+            "calls": 12,
+            "tris": 4262
+          },
+          {
+            "key": "Mesh|ShaderMaterial|map",
+            "calls": 7,
+            "tris": 852
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|b68a35",
+            "calls": 7,
+            "tris": 112
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|e8e0cc",
+            "calls": 5,
+            "tris": 60
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|d8b48c",
+            "calls": 5,
+            "tris": 700
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|7f9b98",
+            "calls": 4,
+            "tris": 48
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|93aaa1",
+            "calls": 4,
+            "tris": 84
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|4a4f48",
+            "calls": 4,
+            "tris": 48
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|6b8161",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|f0ece0",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|5f887e",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|a45f45",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|cbbfa4",
+            "calls": 2,
+            "tris": 144
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|b7ab90",
+            "calls": 2,
+            "tris": 456
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|9aa5a2",
+            "calls": 2,
+            "tris": 96
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|5a5f58",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|3a4a5e",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|6d5a42",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|3a4a5e",
+            "calls": 2,
+            "tris": 7200
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|bfd4d2",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|9aa094",
+            "calls": 1,
+            "tris": 31640
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|b8b0a0",
+            "calls": 1,
+            "tris": 11532
+          }
+        ],
+        "drawCallTotal": 119,
+        "screenshot": "docs/perf/shots-after/3d-cbd.png"
+      },
+      {
+        "id": "cbd-night",
+        "name": "珠江新城·夜景 22:00",
+        "x": 2029,
+        "y": 1240,
+        "yaw": 0.15,
+        "night": true,
+        "use3d": true,
+        "secs": 5,
+        "frameCount": 826,
+        "fps": 165.1,
+        "medianFrameMs": 6.1,
+        "p95FrameMs": 6.2,
+        "appCallbacks": 827,
+        "appCbPerFrame": 1,
+        "appMsPerFrame": 2.163,
+        "appMaxMs": 0,
+        "view3dRenderPerFrame": 1.712,
+        "glRenderPerFrame": 1.409,
+        "crowdUpdatePerFrame": 0.258,
+        "npcsUpdatePerFrame": 0.075,
+        "drawWorldPerFrame": 0,
+        "drawNightGlowPerFrame": 0,
+        "updateAmbientPerFrame": 0.007,
+        "drawMinimapCalls": 49,
+        "drawMinimapMsTotal": 4.3,
+        "counts": {
+          "glRender": 827,
+          "view3dRender": 827,
+          "crowdUpdate": 138,
+          "npcsUpdate": 827,
+          "drawWorld": 0,
+          "drawNightGlow": 0,
+          "drawMinimap": 49,
+          "updateAmbient": 827
+        },
+        "allocPerFrame": {
+          "newColor": 0,
+          "newMatrix4": 0,
+          "newVector3": 0,
+          "newVector2": 0,
+          "newQuaternion": 0,
+          "newEuler": 0
+        },
+        "dom": {
+          "textWrites": 876,
+          "htmlWrites": 0,
+          "mutations": 1756,
+          "attrMutations": 927,
+          "childMutations": 878,
+          "textWritesPerSec": 175.2,
+          "attrMutationsPerSec": 185.4
+        },
+        "canvas2d": {
+          "gradientsPerSec": 661.6,
+          "drawImagePerSec": 9.6,
+          "fillRectPerSec": 827,
+          "fillTextPerSec": 827
+        },
+        "hudUpdatesPerSec": 9.8,
+        "stats": {
+          "calls": 121,
+          "triangles": 503376,
+          "geometries": 260,
+          "textures": 24,
+          "programs": 14,
+          "sceneChildren": 193,
+          "sceneObjects": 1214,
+          "meshes": 966,
+          "instancedMeshes": 31,
+          "groups": 244,
+          "groupsVisible": null,
+          "autoUpdate": false,
+          "memory": {
+            "geometries": 260,
+            "textures": 24
+          }
+        },
+        "drawCallTop": [
+          {
+            "key": "Mesh|MeshLambertMaterial|2a2622",
+            "calls": 15,
+            "tris": 870
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|ffffff",
+            "calls": 13,
+            "tris": 345288
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|ffffff",
+            "calls": 12,
+            "tris": 4262
+          },
+          {
+            "key": "Mesh|ShaderMaterial|map",
+            "calls": 7,
+            "tris": 852
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|b68a35",
+            "calls": 7,
+            "tris": 112
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|e8e0cc",
+            "calls": 5,
+            "tris": 60
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|d8b48c",
+            "calls": 5,
+            "tris": 700
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|7f9b98",
+            "calls": 4,
+            "tris": 48
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|93aaa1",
+            "calls": 4,
+            "tris": 84
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|4a4f48",
+            "calls": 4,
+            "tris": 48
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|6b8161",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|f0ece0",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|5f887e",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|a45f45",
+            "calls": 3,
+            "tris": 36
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|cbbfa4",
+            "calls": 2,
+            "tris": 144
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|b7ab90",
+            "calls": 2,
+            "tris": 456
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|9aa5a2",
+            "calls": 2,
+            "tris": 96
+          },
+          {
+            "key": "Mesh|MeshBasicMaterial|ffe9b8",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|5a5f58",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|3a4a5e",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|6d5a42",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|3a4a5e",
+            "calls": 2,
+            "tris": 7200
+          },
+          {
+            "key": "Mesh|MeshLambertMaterial|bfd4d2",
+            "calls": 2,
+            "tris": 24
+          },
+          {
+            "key": "Instanced|MeshLambertMaterial|9aa094",
+            "calls": 1,
+            "tris": 31640
+          }
+        ],
+        "drawCallTotal": 121,
+        "screenshot": "docs/perf/shots-after/3d-cbd-night.png"
+      }
+    ],
+    "startup": {
+      "readyMs": 4099,
+      "builtMs": 1785,
+      "phaseReadyMs": 2314,
+      "clickAt": 1796486537025,
+      "loadMs": 2566,
+      "info": {
+        "ready": true,
+        "state": true,
+        "day": 1,
+        "minute": 485,
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "buildTimings": {
+          "mapBuildMs": 212,
+          "poiAccessMs": 3,
+          "view3dBuildMs": 383
+        }
+      }
+    },
+    "hud": {
+      "windowSecs": 10,
+      "textWrites": 112,
+      "htmlWrites": 1,
+      "domMutations": 228,
+      "attrMutations": 1854,
+      "childMutations": 113,
+      "hashCalls": 0,
+      "textWritesPerSec": 11.2,
+      "attrMutationsPerSec": 185.4
+    },
+    "cpu2d": {
+      "drawWorldDay": {
+        "avgMs": 0.35,
+        "medianMs": 0.3,
+        "p95Ms": 0.5
+      },
+      "drawWorldNight": {
+        "avgMs": 0.22,
+        "medianMs": 0.2,
+        "p95Ms": 0.3
+      },
+      "drawNightGlow": {
+        "avgMs": 0.103,
+        "medianMs": 0.1,
+        "p95Ms": 0.2
+      },
+      "drawMinimap": {
+        "avgMs": 0.003,
+        "medianMs": 0,
+        "p95Ms": 0
+      },
+      "updateAmbient": {
+        "avgMs": 0.001,
+        "medianMs": 0,
+        "p95Ms": 0
+      }
+    },
+    "journal": {
+      "ok": true,
+      "pointerMoves": 30,
+      "syncMs": 1.3,
+      "syncRenders": 0,
+      "rendersAfter2Frames": 1
+    },
+    "hudUpdatesPerSec": 9.7
+  },
+  "2d": {
+    "mode": "2d",
+    "positions": [
+      {
+        "id": "city-center",
+        "name": "城中心·北京路",
+        "x": 1171,
+        "y": 1200,
+        "yaw": 0,
+        "night": false,
+        "use3d": false,
+        "secs": 10,
+        "frameCount": 1639,
+        "fps": 163.9,
+        "medianFrameMs": 6.1,
+        "p95FrameMs": 6.2,
+        "appCallbacks": 1639,
+        "appCbPerFrame": 1,
+        "appMsPerFrame": 0.829,
+        "appMaxMs": 0,
+        "view3dRenderPerFrame": 0,
+        "glRenderPerFrame": 0,
+        "crowdUpdatePerFrame": 0,
+        "npcsUpdatePerFrame": 0,
+        "drawWorldPerFrame": 0.441,
+        "drawNightGlowPerFrame": 0.001,
+        "updateAmbientPerFrame": 0.004,
+        "drawMinimapCalls": 97,
+        "drawMinimapMsTotal": 5,
+        "counts": {
+          "glRender": 0,
+          "view3dRender": 0,
+          "crowdUpdate": 0,
+          "npcsUpdate": 0,
+          "drawWorld": 1639,
+          "drawNightGlow": 1639,
+          "drawMinimap": 97,
+          "updateAmbient": 1639
+        },
+        "allocPerFrame": {
+          "newColor": 0,
+          "newMatrix4": 0,
+          "newVector3": 0,
+          "newVector2": 0,
+          "newQuaternion": 0,
+          "newEuler": 0
+        },
+        "dom": {
+          "textWrites": 111,
+          "htmlWrites": 1,
+          "mutations": 227,
+          "attrMutations": 289,
+          "childMutations": 116,
+          "textWritesPerSec": 11.1,
+          "attrMutationsPerSec": 28.9
+        },
+        "canvas2d": {
+          "gradientsPerSec": 655.6,
+          "drawImagePerSec": 173.7,
+          "fillRectPerSec": 5138.8,
+          "fillTextPerSec": 2458.5
+        },
+        "hudUpdatesPerSec": 9.7,
+        "stats": {
+          "calls": null,
+          "triangles": null,
+          "geometries": null,
+          "textures": null,
+          "programs": null,
+          "sceneChildren": null,
+          "sceneObjects": null,
+          "meshes": null,
+          "instancedMeshes": null,
+          "groups": null,
+          "groupsVisible": null
+        },
+        "drawCallTop": [],
+        "drawCallTotal": 0,
+        "screenshot": "docs/perf/shots-after/2d-city-center.png"
+      },
+      {
+        "id": "old-town",
+        "name": "老城·上下九",
+        "x": 773,
+        "y": 1262,
+        "yaw": 0.35,
+        "night": false,
+        "use3d": false,
+        "secs": 10.01,
+        "frameCount": 1650,
+        "fps": 164.9,
+        "medianFrameMs": 6.1,
+        "p95FrameMs": 6.1,
+        "appCallbacks": 1651,
+        "appCbPerFrame": 1,
+        "appMsPerFrame": 0.765,
+        "appMaxMs": 0,
+        "view3dRenderPerFrame": 0,
+        "glRenderPerFrame": 0,
+        "crowdUpdatePerFrame": 0,
+        "npcsUpdatePerFrame": 0,
+        "drawWorldPerFrame": 0.418,
+        "drawNightGlowPerFrame": 0.001,
+        "updateAmbientPerFrame": 0.005,
+        "drawMinimapCalls": 97,
+        "drawMinimapMsTotal": 5.3,
+        "counts": {
+          "glRender": 0,
+          "view3dRender": 0,
+          "crowdUpdate": 0,
+          "npcsUpdate": 0,
+          "drawWorld": 1651,
+          "drawNightGlow": 1651,
+          "drawMinimap": 97,
+          "updateAmbient": 1651
+        },
+        "allocPerFrame": {
+          "newColor": 0,
+          "newMatrix4": 0,
+          "newVector3": 0,
+          "newVector2": 0,
+          "newQuaternion": 0,
+          "newEuler": 0
+        },
+        "dom": {
+          "textWrites": 15,
+          "htmlWrites": 1,
+          "mutations": 36,
+          "attrMutations": 264,
+          "childMutations": 18,
+          "textWritesPerSec": 1.5,
+          "attrMutationsPerSec": 26.4
+        },
+        "canvas2d": {
+          "gradientsPerSec": 494.8,
+          "drawImagePerSec": 174.7,
+          "fillRectPerSec": 5045.5,
+          "fillTextPerSec": 2145.4
+        },
+        "hudUpdatesPerSec": 9.7,
+        "stats": {
+          "calls": null,
+          "triangles": null,
+          "geometries": null,
+          "textures": null,
+          "programs": null,
+          "sceneChildren": null,
+          "sceneObjects": null,
+          "meshes": null,
+          "instancedMeshes": null,
+          "groups": null,
+          "groupsVisible": null
+        },
+        "drawCallTop": [],
+        "drawCallTotal": 0,
+        "screenshot": "docs/perf/shots-after/2d-old-town.png"
+      },
+      {
+        "id": "cbd",
+        "name": "珠江新城·花城广场",
+        "x": 2029,
+        "y": 1240,
+        "yaw": 0.15,
+        "night": false,
+        "use3d": false,
+        "secs": 10.01,
+        "frameCount": 1651,
+        "fps": 165,
+        "medianFrameMs": 6.1,
+        "p95FrameMs": 6.2,
+        "appCallbacks": 1652,
+        "appCbPerFrame": 1,
+        "appMsPerFrame": 0.729,
+        "appMaxMs": 0,
+        "view3dRenderPerFrame": 0,
+        "glRenderPerFrame": 0,
+        "crowdUpdatePerFrame": 0,
+        "npcsUpdatePerFrame": 0,
+        "drawWorldPerFrame": 0.422,
+        "drawNightGlowPerFrame": 0.001,
+        "updateAmbientPerFrame": 0.004,
+        "drawMinimapCalls": 98,
+        "drawMinimapMsTotal": 5.8,
+        "counts": {
+          "glRender": 0,
+          "view3dRender": 0,
+          "crowdUpdate": 0,
+          "npcsUpdate": 0,
+          "drawWorld": 1652,
+          "drawNightGlow": 1652,
+          "drawMinimap": 98,
+          "updateAmbient": 1652
+        },
+        "allocPerFrame": {
+          "newColor": 0,
+          "newMatrix4": 0,
+          "newVector3": 0,
+          "newVector2": 0,
+          "newQuaternion": 0,
+          "newEuler": 0
+        },
+        "dom": {
+          "textWrites": 14,
+          "htmlWrites": 0,
+          "mutations": 30,
+          "attrMutations": 298,
+          "childMutations": 16,
+          "textWritesPerSec": 1.4,
+          "attrMutationsPerSec": 29.8
+        },
+        "canvas2d": {
+          "gradientsPerSec": 495.1,
+          "drawImagePerSec": 174.8,
+          "fillRectPerSec": 4912.7,
+          "fillTextPerSec": 1320.3
+        },
+        "hudUpdatesPerSec": 9.8,
+        "stats": {
+          "calls": null,
+          "triangles": null,
+          "geometries": null,
+          "textures": null,
+          "programs": null,
+          "sceneChildren": null,
+          "sceneObjects": null,
+          "meshes": null,
+          "instancedMeshes": null,
+          "groups": null,
+          "groupsVisible": null
+        },
+        "drawCallTop": [],
+        "drawCallTotal": 0,
+        "screenshot": "docs/perf/shots-after/2d-cbd.png"
+      },
+      {
+        "id": "cbd-night",
+        "name": "珠江新城·夜景 22:00",
+        "x": 2029,
+        "y": 1240,
+        "yaw": 0.15,
+        "night": true,
+        "use3d": false,
+        "secs": 10.01,
+        "frameCount": 1651,
+        "fps": 165,
+        "medianFrameMs": 6.1,
+        "p95FrameMs": 6.2,
+        "appCallbacks": 1652,
+        "appCbPerFrame": 1,
+        "appMsPerFrame": 0.831,
+        "appMaxMs": 0,
+        "view3dRenderPerFrame": 0,
+        "glRenderPerFrame": 0,
+        "crowdUpdatePerFrame": 0,
+        "npcsUpdatePerFrame": 0,
+        "drawWorldPerFrame": 0.366,
+        "drawNightGlowPerFrame": 0.129,
+        "updateAmbientPerFrame": 0.005,
+        "drawMinimapCalls": 98,
+        "drawMinimapMsTotal": 5.1,
+        "counts": {
+          "glRender": 0,
+          "view3dRender": 0,
+          "crowdUpdate": 0,
+          "npcsUpdate": 0,
+          "drawWorld": 1652,
+          "drawNightGlow": 1652,
+          "drawMinimap": 98,
+          "updateAmbient": 1652
+        },
+        "allocPerFrame": {
+          "newColor": 0,
+          "newMatrix4": 0,
+          "newVector3": 0,
+          "newVector2": 0,
+          "newQuaternion": 0,
+          "newEuler": 0
+        },
+        "dom": {
+          "textWrites": 15,
+          "htmlWrites": 1,
+          "mutations": 34,
+          "attrMutations": 203,
+          "childMutations": 16,
+          "textWritesPerSec": 1.5,
+          "attrMutationsPerSec": 20.3
+        },
+        "canvas2d": {
+          "gradientsPerSec": 660.1,
+          "drawImagePerSec": 6446.2,
+          "fillRectPerSec": 13355.2,
+          "fillTextPerSec": 1320.3
+        },
+        "hudUpdatesPerSec": 9.8,
+        "stats": {
+          "calls": null,
+          "triangles": null,
+          "geometries": null,
+          "textures": null,
+          "programs": null,
+          "sceneChildren": null,
+          "sceneObjects": null,
+          "meshes": null,
+          "instancedMeshes": null,
+          "groups": null,
+          "groupsVisible": null
+        },
+        "drawCallTop": [],
+        "drawCallTotal": 0,
+        "screenshot": "docs/perf/shots-after/2d-cbd-night.png"
+      }
+    ],
+    "startup": {
+      "readyMs": 2571,
+      "builtMs": 435,
+      "phaseReadyMs": 2136,
+      "clickAt": 1796486595173,
+      "loadMs": 2328,
+      "info": {
+        "ready": false,
+        "state": true,
+        "day": 1,
+        "minute": 485,
+        "viewport": [
+          1440,
+          900
+        ],
+        "dpr": 1,
+        "buildTimings": {
+          "mapBuildMs": 166,
+          "poiAccessMs": 2,
+          "view3dBuildMs": 0
+        }
+      }
+    },
+    "fallback2d": true,
+    "cpu2d": {
+      "drawWorldDay": {
+        "avgMs": 0.242,
+        "medianMs": 0.2,
+        "p95Ms": 0.6
+      },
+      "drawWorldNight": {
+        "avgMs": 0.178,
+        "medianMs": 0.2,
+        "p95Ms": 0.3
+      },
+      "drawNightGlow": {
+        "avgMs": 0.125,
+        "medianMs": 0.1,
+        "p95Ms": 0.5
+      },
+      "drawMinimap": {
+        "avgMs": 0.007,
+        "medianMs": 0,
+        "p95Ms": 0.1
+      },
+      "updateAmbient": {
+        "avgMs": 0.001,
+        "medianMs": 0,
+        "p95Ms": 0
+      }
+    },
+    "journal": {
+      "ok": true,
+      "pointerMoves": 30,
+      "syncMs": 1.1,
+      "syncRenders": 0,
+      "rendersAfter2Frames": 1
+    }
+  },
+  "finishedAt": "2026-12-05T16:04:03.938Z"
+}
