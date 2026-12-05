@@ -1,0 +1,3280 @@
+/* =========================================================
+   落脚广州 · 地图绘制 / 城市环境
+   A painterly, hand-drawn map of a Guangzhou-inspired city.
+   ========================================================= */
+(function () {
+  "use strict";
+
+  const D = window.GAME_DATA;
+  const W = D.WORLD.w;
+  const H = D.WORLD.h;
+  const WORLD = D.WORLD;
+  const BRIDGES = D.BRIDGES;
+
+  const PAPER = "#ece3cf";
+  const PAPER_LIGHT = "#f6efdf";
+  const INK = "#2b3e34";
+  const INK_SOFT = "#5c6d60";
+  const RIVER_LIGHT = "#89b3ae";
+  const RIVER_DARK = "#628e8c";
+  const GREEN = "#92a388";
+  const GREEN_DARK = "#617b67";
+  const ROAD = "#f4eedf";
+  const ROAD_EDGE = "#d7cbb4";
+  const RED = "#ad4a36";
+  const GOLD = "#b18a47";
+
+  let baseCanvas = null;
+  let groundCanvas = null;
+  let minimapBase = null;
+  let built = false;
+  let ambient = null;
+  let jmTransform = null;
+  let nightPoints = [];
+  let buildingColliders = [];
+  let landmarkColliders = [];
+  let solidColliders = [];
+  let collisionMask = null;
+  let nav = null;
+  let transitStopMap = null;
+  const HASH_CELL = 64;
+  const NAV_CELL = 4;
+  const MASK_CELL = 2;
+  const NAV_CLEARANCE = 1.5;
+  const PLAYER_RADIUS = (D.WORLD && D.WORLD.playerRadius) || 0.8;
+  const BASE_RENDER_SCALE = window.innerWidth < 760 ? 1.5 : 1.75;
+  const AMBIENT_PERSON_SCALE = 0.45;
+
+
+  // ---------------------------------------------------------
+  // Utilities
+  // ---------------------------------------------------------
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const rngBase = mulberry32(20240618);
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function rr(g, x, y, w, h, r) {
+    const rad = Math.min(r || 0, w / 2, h / 2);
+    g.beginPath();
+    g.moveTo(x + rad, y);
+    g.arcTo(x + w, y, x + w, y + h, rad);
+    g.arcTo(x + w, y + h, x, y + h, rad);
+    g.arcTo(x, y + h, x, y, rad);
+    g.arcTo(x, y, x + w, y, rad);
+    g.closePath();
+  }
+  function poly(g, pts) {
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  }
+  function line(g, pts) {
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  }
+  function smoothBlob(g, cx, cy, rx, ry, seed, points) {
+    const rnd = mulberry32(seed);
+    const n = points || 32;
+    const bumps = [];
+    for (let i = 0; i < n; i++) bumps.push(0.88 + rnd() * 0.2);
+    g.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const k = bumps[i % n];
+      const x = cx + Math.cos(a) * rx * k;
+      const y = cy + Math.sin(a) * ry * k;
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.closePath();
+  }
+  function measureRoadPath(pts) {
+    let total = 0;
+    const segs = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const dx = pts[i + 1][0] - pts[i][0];
+      const dy = pts[i + 1][1] - pts[i][1];
+      const len = Math.hypot(dx, dy);
+      segs.push({ a: pts[i], b: pts[i + 1], len, total });
+      total += len;
+    }
+    return { segs, total };
+  }
+  function pointAlong(path, p) {
+    const t = clamp(p, 0, 1) * path.total;
+    let seg = path.segs[path.segs.length - 1];
+    for (const s of path.segs) {
+      if (t <= s.total + s.len) { seg = s; break; }
+    }
+    const local = clamp(t - seg.total, 0, seg.len) / (seg.len || 1);
+    return {
+      x: lerp(seg.a[0], seg.b[0], local),
+      y: lerp(seg.a[1], seg.b[1], local),
+      angle: Math.atan2(seg.b[1] - seg.a[1], seg.b[0] - seg.a[0])
+    };
+  }
+
+  // ---------------------------------------------------------
+  // River geometry
+  // ---------------------------------------------------------
+  function riverTop(x) {
+    return D.RIVER.center + Math.sin(x * 0.00285) * 18 + Math.sin(x * 0.0091 + 1.2) * 6;
+  }
+  function riverBottom(x) {
+    return riverTop(x) + D.RIVER.thickness + Math.sin(x * 0.0039 + 2.4) * 9;
+  }
+  function bridgeAt(x) {
+    return BRIDGES.find(b => Math.abs(x - b.x) <= b.w / 2 - 2) || null;
+  }
+  function isWater(x, y) {
+    if (y < riverTop(x) || y > riverBottom(x)) return false;
+    return !bridgeAt(x);
+  }
+  function isBlocked(x, y) {
+    if (!built) {
+      if (x < 26 || y < 26 || x > W - 26 || y > H - 26) return true;
+      return isWater(x, y);
+    }
+    return !isWalkable(x, y, PLAYER_RADIUS);
+  }
+  function isRiverChannel(x, y) {
+    return y >= riverTop(x) && y <= riverBottom(x);
+  }
+  function riverPath(g, outset) {
+    const o = outset || 0;
+    g.beginPath();
+    const step = 18;
+    for (let x = -40; x <= W + 40; x += step) {
+      const y = riverTop(x) - o;
+      if (x === -40) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    for (let x = W + 40; x >= -40; x -= step) {
+      const y = riverBottom(x) + o;
+      g.lineTo(x, y);
+    }
+    g.closePath();
+  }
+
+  // ---------------------------------------------------------
+  // Main map composition
+  // ---------------------------------------------------------
+  function build() {
+    if (built) return;
+    baseCanvas = document.createElement("canvas");
+    baseCanvas.width = Math.round(W * BASE_RENDER_SCALE);
+    baseCanvas.height = Math.round(H * BASE_RENDER_SCALE);
+    const g = baseCanvas.getContext("2d");
+    g.scale(BASE_RENDER_SCALE, BASE_RENDER_SCALE);
+    drawPaper(g);
+    drawUrban(g);
+    drawParks(g);
+    drawRoads(g);
+    drawRiver(g);
+    drawIslands(g);
+    drawBridges(g);
+    drawTransit(g);
+    drawLandmarks(g);
+    drawLabels(g);
+    drawMapFurniture(g);
+    buildCollisionWorld();
+    buildMinimap();
+    buildAmbient();
+    buildNightLights();
+    built = true;
+  }
+
+  // ---------------------------------------------------------
+  // Clean ground-only cache for the 3D view.
+  // No buildings, roofs, labels, transit lines or map furniture —
+  // those become real 3D volumes / screen-space overlays instead.
+  // ---------------------------------------------------------
+  const GROUND_RENDER_SCALE = 0.64; // 2048×1408，低于常见 WebGL 纹理上限
+  function buildGroundMap() {
+    if (groundCanvas) return groundCanvas;
+    groundCanvas = document.createElement("canvas");
+    groundCanvas.width = Math.round(W * GROUND_RENDER_SCALE);
+    groundCanvas.height = Math.round(H * GROUND_RENDER_SCALE);
+    const g = groundCanvas.getContext("2d");
+    g.scale(GROUND_RENDER_SCALE, GROUND_RENDER_SCALE);
+    drawPaper(g);
+    drawParks(g);
+    drawRoads(g);
+    drawRiver(g);
+    drawIslands(g);
+    drawBridges(g);
+    drawGroundDetail(g);
+    return groundCanvas;
+  }
+
+  // ---------------------------------------------------------
+  // 近处地面细节：车道线、斑马线、路缘、人行道砖缝、井盖、
+  // 公园草斑、水波高光。只画在地面缓存上，供 3D 视图使用。
+  // ---------------------------------------------------------
+  function drawGroundDetail(g) {
+    const rnd = mulberry32(7743);
+    g.save();
+    g.lineCap = "butt";
+    g.lineJoin = "round";
+
+    // 主干道：沥青磨损噪点 + 中央虚线 + 两侧实线 + 路缘
+    D.ROADS.forEach(r => {
+      if (!r.major) return;
+      const rw = r.w * 0.82;
+      // 磨损噪点（沿道路撒少量深色斑）
+      const pts = r.pts;
+      let total = 0;
+      for (let i = 0; i < pts.length - 1; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      const specks = Math.min(220, Math.floor(total / 9));
+      for (let i = 0; i < specks; i++) {
+        let t = rnd() * total;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const segLen = Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+          if (t <= segLen) {
+            const f = segLen > 0 ? t / segLen : 0;
+            const x = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * f + (rnd() - 0.5) * rw * 0.8;
+            const y = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * f + (rnd() - 0.5) * rw * 0.8;
+            g.fillStyle = `rgba(96,86,64,${0.04 + rnd() * 0.06})`;
+            g.fillRect(x, y, 1.4 + rnd() * 2.2, 1 + rnd() * 1.6);
+            break;
+          }
+          t -= segLen;
+        }
+      }
+      // 中央虚线（暖白）
+      line(g, pts);
+      g.strokeStyle = "rgba(250,246,232,.55)";
+      g.lineWidth = 1.5;
+      g.setLineDash([10, 14]);
+      g.stroke();
+      g.setLineDash([]);
+      // 两侧车道实线
+      [-1, 1].forEach(side => {
+        const off = rw * 0.27 * side;
+        const shifted = offsetPolyline(pts, off);
+        line(g, shifted);
+        g.strokeStyle = "rgba(248,243,228,.34)";
+        g.lineWidth = 1;
+        g.stroke();
+      });
+      // 路缘石
+      [-1, 1].forEach(side => {
+        const shifted = offsetPolyline(pts, (rw / 2 + 1.6) * side);
+        line(g, shifted);
+        g.strokeStyle = "rgba(105,93,70,.3)";
+        g.lineWidth = 1.8;
+        g.stroke();
+      });
+      // 人行道砖缝（路缘外侧横向短刻线）
+      const step = 11;
+      let acc = 0;
+      for (let k = 0; k < pts.length - 1; k++) {
+        const ax = pts[k][0], ay = pts[k][1];
+        const bx = pts[k + 1][0], by = pts[k + 1][1];
+        const segLen = Math.hypot(bx - ax, by - ay);
+        const nx = -(by - ay) / (segLen || 1), ny = (bx - ax) / (segLen || 1);
+        for (let s = step - (acc % step); s < segLen; s += step) {
+          const f = s / segLen;
+          const x = ax + (bx - ax) * f, y = ay + (by - ay) * f;
+          [-1, 1].forEach(side => {
+            const o1 = rw / 2 + 2.4, o2 = rw / 2 + 8.5;
+            g.strokeStyle = "rgba(112,99,75,.16)";
+            g.lineWidth = 0.8;
+            g.beginPath();
+            g.moveTo(x + nx * o1 * side, y + ny * o1 * side);
+            g.lineTo(x + nx * o2 * side, y + ny * o2 * side);
+            g.stroke();
+          });
+        }
+        acc += segLen;
+      }
+    });
+
+    // 斑马线：主要路口（道路端点与交叉点附近）
+    const crossings = [
+      [949, 664], [1214, 874], [1726, 674], [1978, 752], [2252, 680],
+      [1118, 936], [1380, 1124], [1702, 1432], [1262, 1582], [2508, 1504],
+      [760, 844], [552, 666], [2112, 766], [1496, 1436]
+    ];
+    crossings.forEach((c, ci) => {
+      const horizontal = ci % 2 === 0;
+      g.save();
+      g.translate(c[0], c[1]);
+      if (!horizontal) g.rotate(Math.PI / 2);
+      g.fillStyle = "rgba(250,246,233,.5)";
+      for (let i = -3; i <= 3; i++) {
+        g.fillRect(i * 5 - 1.6, -13, 3.2, 26);
+      }
+      g.restore();
+    });
+
+    // 井盖
+    const covers = [
+      [700, 660], [1300, 800], [1850, 790], [2350, 680], [1000, 1050],
+      [1500, 1440], [2000, 1380], [850, 1500], [2600, 1000], [1200, 620]
+    ];
+    covers.forEach(c => {
+      g.strokeStyle = "rgba(88,78,58,.4)";
+      g.lineWidth = 1.2;
+      g.beginPath(); g.arc(c[0], c[1], 3.4, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = "rgba(88,78,58,.25)";
+      g.lineWidth = 0.7;
+      g.beginPath(); g.arc(c[0], c[1], 2.1, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(c[0] - 2.1, c[1]); g.lineTo(c[0] + 2.1, c[1]); g.stroke();
+    });
+
+    // 公园草斑
+    (D.PARKS || []).forEach((p, pi) => {
+      if (p.id === "ersha" || p.id === "shamian") return;
+      const n = p.type === "mountain" ? 90 : 40;
+      for (let i = 0; i < n; i++) {
+        const a = rnd() * Math.PI * 2;
+        const rr = Math.sqrt(rnd()) * 0.9;
+        const x = p.x + Math.cos(a) * p.rx * rr;
+        const y = p.y + Math.sin(a) * p.ry * rr;
+        g.fillStyle = `rgba(${70 + Math.floor(rnd() * 30)},${100 + Math.floor(rnd() * 30)},66,${0.06 + rnd() * 0.08})`;
+        g.beginPath();
+        g.ellipse(x, y, 2.5 + rnd() * 4, 1.6 + rnd() * 2.6, rnd() * Math.PI, 0, Math.PI * 2);
+        g.fill();
+      }
+    });
+
+    // 珠江水波高光（沿河道采样）
+    for (let i = 0; i < 260; i++) {
+      const x = 120 + rnd() * (W - 240);
+      const top = riverTop(x), bottom = riverBottom(x);
+      const y = top + 6 + rnd() * Math.max(8, bottom - top - 12);
+      g.strokeStyle = `rgba(238,244,236,${0.1 + rnd() * 0.14})`;
+      g.lineWidth = 0.9;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.quadraticCurveTo(x + 6, y - 1.6, x + 12 + rnd() * 10, y);
+      g.stroke();
+    }
+
+    // 桥面砖缝（横向刻线，贯穿河面）
+    (D.BRIDGES || []).forEach(b => {
+      if (!b || !b.x) return;
+      const top = riverTop(b.x) - 4, bottom = riverBottom(b.x) + 4;
+      g.strokeStyle = "rgba(96,84,62,.2)";
+      g.lineWidth = 0.8;
+      for (let y = top + 6; y < bottom; y += 9) {
+        g.beginPath();
+        g.moveTo(b.x - b.w / 2 + 4, y);
+        g.lineTo(b.x + b.w / 2 - 4, y);
+        g.stroke();
+      }
+    });
+
+    g.restore();
+  }
+
+  function offsetPolyline(pts, off) {
+    // 简单法线偏移（路口处近似处理，细节纹理允许轻微误差）
+    const out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+      const len = Math.hypot(dx, dy) || 1;
+      out.push([pts[i][0] - dy / len * off, pts[i][1] + dx / len * off]);
+    }
+    return out;
+  }
+
+  function drawPaper(g) {
+    g.fillStyle = PAPER;
+    g.fillRect(0, 0, W, H);
+
+    const wash = g.createLinearGradient(0, 0, W, H);
+    wash.addColorStop(0, "rgba(255,250,239,.62)");
+    wash.addColorStop(0.38, "rgba(242,232,213,.18)");
+    wash.addColorStop(0.72, "rgba(221,210,186,.25)");
+    wash.addColorStop(1, "rgba(248,241,226,.4)");
+    g.fillStyle = wash;
+    g.fillRect(0, 0, W, H);
+
+    // broad watercolour stains
+    const stains = [
+      [350, 280, 460, "rgba(202,173,125,.08)"],
+      [2150, 450, 520, "rgba(154,174,144,.08)"],
+      [1700, 1860, 530, "rgba(194,164,115,.07)"],
+      [2800, 900, 380, "rgba(144,167,137,.07)"],
+      [840, 1580, 450, "rgba(206,179,132,.06)"]
+    ];
+    stains.forEach((s, i) => {
+      const r = g.createRadialGradient(s[0], s[1], 0, s[0], s[1], s[2]);
+      r.addColorStop(0, s[3]);
+      r.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = r;
+      g.fillRect(0, 0, W, H);
+    });
+
+    // fine paper grain
+    const rnd = mulberry32(9182);
+    for (let i = 0; i < 3800; i++) {
+      const x = rnd() * W;
+      const y = rnd() * H;
+      const a = rnd() * 0.055;
+      g.fillStyle = `rgba(82,69,45,${a})`;
+      g.fillRect(x, y, 1 + rnd() * 1.5, 1 + rnd() * 1.2);
+    }
+    for (let i = 0; i < 60; i++) {
+      const x = rnd() * W;
+      const y = rnd() * H;
+      g.strokeStyle = `rgba(97,82,55,${0.018 + rnd() * 0.025})`;
+      g.lineWidth = 0.7;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.bezierCurveTo(x + 20, y - 3, x + 42, y + 5, x + 70 + rnd() * 60, y - 2);
+      g.stroke();
+    }
+
+    // very light survey grid
+    g.save();
+    g.strokeStyle = "rgba(72,88,63,.042)";
+    g.lineWidth = 0.8;
+    for (let x = 100; x < W; x += 128) {
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+    }
+    for (let y = 90; y < H; y += 128) {
+      g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    }
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // Urban texture
+  // ---------------------------------------------------------
+  function drawUrban(g) {
+    const regions = [
+      { x: 14, y: 410, w: 890, h: 680, density: 0.88, style: "old", seed: 11, sx: 72, sy: 57 },
+      { x: 900, y: 360, w: 545, h: 745, density: 0.86, style: "old", seed: 12, sx: 70, sy: 55 },
+      { x: 1440, y: 355, w: 1190, h: 700, density: 0.79, style: "modern", seed: 13, sx: 86, sy: 64 },
+      { x: 2600, y: 290, w: 590, h: 780, density: 0.66, style: "mixed", seed: 14, sx: 86, sy: 67 },
+      { x: 330, y: 1340, w: 900, h: 735, density: 0.78, style: "old", seed: 15, sx: 76, sy: 61 },
+      { x: 1220, y: 1335, w: 1000, h: 780, density: 0.73, style: "mixed", seed: 16, sx: 84, sy: 66 },
+      { x: 2200, y: 1330, w: 920, h: 780, density: 0.64, style: "modern", seed: 17, sx: 93, sy: 71 },
+      { x: 530, y: 2015, w: 2300, h: 160, density: 0.58, style: "mixed", seed: 18, sx: 88, sy: 64 }
+    ];
+    regions.forEach(r => drawUrbanRegion(g, r));
+
+    // dense urban village texture around Shipai
+    drawShipaiTexture(g);
+
+    // pocket parks, planted courtyards and small community gardens
+    drawPocketGreens(g);
+
+    // scattered street trees
+    const rnd = mulberry32(771);
+    for (let i = 0; i < 220; i++) {
+      const x = 50 + rnd() * (W - 100);
+      const y = 380 + rnd() * 1600;
+      if (isWater(x, y)) continue;
+      if (rnd() > 0.37) continue;
+      drawTree(g, x, y, 4 + rnd() * 3.2, rnd);
+    }
+  }
+
+  function drawUrbanRegion(g, region) {
+    const rnd = mulberry32(region.seed);
+    const stepX = region.sx;
+    const stepY = region.sy;
+    for (let gy = region.y; gy < region.y + region.h; gy += stepY) {
+      for (let gx = region.x; gx < region.x + region.w; gx += stepX) {
+        if (rnd() > region.density) continue;
+        const x = gx + (rnd() - 0.5) * 17;
+        const y = gy + (rnd() - 0.5) * 13;
+        const w = stepX * (0.57 + rnd() * 0.31);
+        const h = stepY * (0.58 + rnd() * 0.3);
+        if (x + w > region.x + region.w + 30 || y + h > region.y + region.h + 20) continue;
+        drawCityBlock(g, x, y, w, h, rnd, region.style);
+        if (rnd() < 0.16) drawTree(g, x + w + 8, y + h * 0.3, 3.2 + rnd() * 2.2, rnd);
+      }
+    }
+  }
+
+  function drawCityBlock(g, x, y, w, h, rnd, style) {
+    const oldPalettes = ["#d8cbb4", "#d3c5ad", "#ded2bd", "#cbbda4", "#e1d5bf"];
+    const modernPalettes = ["#d1d2c4", "#c9cfc4", "#dcd9cb", "#bec6bc", "#e0dccd"];
+    const mixedPalettes = ["#d9cfbb", "#d0c5b0", "#ddd4c2", "#c8bca7"];
+    const roofOld = ["#a77f69", "#987563", "#8b7565", "#b08a6e", "#8d8874", "#a68c6f"];
+    const roofModern = ["#9ba69e", "#aeb5a8", "#8d9e97", "#b4b5a6"];
+    const roofMixed = ["#a28b73", "#9a9f8f", "#b09278", "#8b9080"];
+    let walls = oldPalettes;
+    let roofs = roofOld;
+    if (style === "modern") { walls = modernPalettes; roofs = roofModern; }
+    if (style === "mixed") { walls = mixedPalettes; roofs = roofMixed; }
+
+    g.save();
+    g.globalAlpha = 0.88;
+    const units = 1 + Math.floor(rnd() * 3);
+    let cursorX = x;
+    for (let i = 0; i < units; i++) {
+      const uw = i === units - 1 ? x + w - cursorX : w * (0.3 + rnd() * 0.35);
+      const uh = h * (0.55 + rnd() * 0.4);
+      const uy = y + (rnd() - 0.5) * (h - uh) * 0.7;
+      buildingColliders.push({ x: cursorX, y: uy, w: uw, h: uh, tag: "urban" });
+      // shadow
+      g.fillStyle = "rgba(72,66,48,.13)";
+      g.fillRect(cursorX + 3, uy + 3, uw, uh);
+      // body / roof
+      const wall = walls[Math.floor(rnd() * walls.length)];
+      g.fillStyle = wall;
+      g.fillRect(cursorX, uy, uw, uh);
+      g.strokeStyle = "rgba(93,82,61,.28)";
+      g.lineWidth = 0.7;
+      g.strokeRect(cursorX + 0.5, uy + 0.5, uw - 1, uh - 1);
+      // a coloured pitched-roof edge on some old buildings
+      if (rnd() < 0.39) {
+        g.fillStyle = roofs[Math.floor(rnd() * roofs.length)];
+        g.globalAlpha = 0.56;
+        g.fillRect(cursorX + 1.5, uy + 1.5, uw - 3, Math.min(4.5, uh * 0.23));
+        g.globalAlpha = 0.88;
+      }
+      // roof details
+      if (uw > 20 && uh > 13) {
+        g.strokeStyle = "rgba(115,99,73,.24)";
+        g.lineWidth = 0.6;
+        g.beginPath();
+        g.moveTo(cursorX + uw * 0.2, uy + uh * 0.62);
+        g.lineTo(cursorX + uw * 0.8, uy + uh * 0.62);
+        g.stroke();
+        if (rnd() < 0.45) {
+          g.fillStyle = "rgba(120,110,86,.18)";
+          g.fillRect(cursorX + uw * 0.18, uy + uh * 0.2, 4, 4);
+        }
+        if (style !== "modern" && rnd() < 0.33) {
+          g.strokeStyle = "rgba(91,76,54,.23)";
+          g.strokeRect(cursorX + uw * 0.58, uy + uh * 0.18, uw * 0.25, uh * 0.28);
+        }
+      }
+      cursorX += uw + 2 + rnd() * 3;
+      if (cursorX > x + w - 4) break;
+    }
+    g.restore();
+  }
+
+  function drawTree(g, x, y, r, rnd) {
+    const dark = rnd() < 0.35;
+    g.save();
+    g.fillStyle = "rgba(58,74,49,.13)";
+    g.beginPath(); g.ellipse(x + 2, y + r * 0.65, r * 0.9, r * 0.55, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = dark ? "#6f876c" : "#819675";
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "rgba(218,226,199,.25)";
+    g.beginPath(); g.arc(x - r * 0.3, y - r * 0.3, r * 0.45, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(71,90,67,.34)";
+    g.lineWidth = 0.6;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+    g.restore();
+  }
+
+  function drawPocketGreens(g) {
+    const pockets = [
+      [1265, 1065, 35, 22], [1450, 984, 27, 18], [870, 1538, 39, 25],
+      [1600, 1805, 44, 26], [2200, 1805, 50, 30], [2660, 1880, 45, 27],
+      [610, 702, 28, 19], [1158, 628, 30, 17], [2920, 730, 37, 28],
+      [1960, 1935, 42, 23], [1040, 1930, 38, 21], [1530, 1338, 24, 13],
+      [2350, 760, 25, 17], [720, 1338, 25, 15]
+    ];
+    const rnd = mulberry32(50231);
+    pockets.forEach((p, i) => {
+      g.save();
+      smoothBlob(g, p[0], p[1], p[2], p[3], 8800 + i, 18);
+      g.fillStyle = "rgba(143,164,133,.72)";
+      g.fill();
+      g.strokeStyle = "rgba(92,117,84,.35)";
+      g.lineWidth = 0.8;
+      g.stroke();
+      for (let j = 0; j < 7; j++) {
+        const a = rnd() * Math.PI * 2;
+        const r = Math.sqrt(rnd()) * 0.8;
+        drawTree(g, p[0] + Math.cos(a) * p[2] * r, p[1] + Math.sin(a) * p[3] * r, 2.2 + rnd() * 2.4, rnd);
+      }
+      g.restore();
+    });
+  }
+
+  function drawShipaiTexture(g) {
+    const rnd = mulberry32(31415);
+    g.save();
+    // warm shadow under the dense village
+    g.fillStyle = "rgba(76,68,48,.1)";
+    g.beginPath(); g.ellipse(1610, 690, 160, 92, 0.06, 0, Math.PI * 2); g.fill();
+    for (let row = 0; row < 9; row++) {
+      for (let col = 0; col < 14; col++) {
+        if (rnd() < 0.12) continue;
+        const x = 1478 + col * 20 + (rnd() - 0.5) * 5;
+        const y = 614 + row * 19 + (rnd() - 0.5) * 4;
+        const w = 11 + rnd() * 8;
+        const h = 9 + rnd() * 8;
+        buildingColliders.push({ x, y, w, h, tag: "village" });
+        g.fillStyle = `rgba(${118 + Math.floor(rnd() * 48)},${113 + Math.floor(rnd() * 38)},${89 + Math.floor(rnd() * 30)},.7)`;
+        g.fillRect(x + 1.5, y + 1.5, w, h);
+        g.fillStyle = ["#cbbba3", "#c3b39c", "#d4c7b2", "#b8ad99"][Math.floor(rnd() * 4)];
+        g.fillRect(x, y, w, h);
+        g.strokeStyle = "rgba(90,75,51,.2)";
+        g.lineWidth = 0.5;
+        g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+        if (rnd() < 0.25) {
+          g.fillStyle = "rgba(154,65,47,.4)";
+          g.fillRect(x + 2, y + 1, w * 0.38, 1.5);
+        }
+      }
+    }
+    // cable webs across alley
+    g.strokeStyle = "rgba(55,60,51,.32)";
+    g.lineWidth = 0.55;
+    g.beginPath();
+    g.moveTo(1500, 610); g.bezierCurveTo(1570, 650, 1640, 640, 1734, 700);
+    g.moveTo(1510, 752); g.bezierCurveTo(1580, 700, 1660, 730, 1744, 670);
+    g.moveTo(1470, 690); g.bezierCurveTo(1560, 680, 1670, 710, 1750, 680);
+    g.stroke();
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // Parks
+  // ---------------------------------------------------------
+  function drawParks(g) {
+    const rnd = mulberry32(441);
+    for (const p of D.PARKS) {
+      if (p.id === "ersha") continue;
+      drawPark(g, p, rnd);
+    }
+  }
+
+  function drawPark(g, p, rnd) {
+    g.save();
+    if (p.type === "mountain") return drawMountainPark(g, p);
+    if (p.type === "plaza") return drawPlazaPark(g, p);
+
+    const pathSeed = p.x + p.y;
+    // shadow / border
+    smoothBlob(g, p.x + 2, p.y + 4, p.rx + 4, p.ry + 4, pathSeed + 3);
+    g.fillStyle = "rgba(79,97,66,.14)";
+    g.fill();
+    smoothBlob(g, p.x, p.y, p.rx, p.ry, pathSeed);
+    const gradient = g.createRadialGradient(p.x - p.rx * 0.3, p.y - p.ry * 0.35, 5, p.x, p.y, p.rx);
+    gradient.addColorStop(0, p.type === "island" ? "#b5c0a4" : "#aab798");
+    gradient.addColorStop(1, p.type === "island" ? "#93a484" : "#869b7d");
+    g.fillStyle = gradient;
+    g.fill();
+    g.strokeStyle = "rgba(82,104,74,.45)";
+    g.lineWidth = 1;
+    g.stroke();
+
+    if (p.type === "island") {
+      g.strokeStyle = "rgba(228,211,177,.7)";
+      g.lineWidth = 3;
+      g.stroke();
+    }
+
+    // inner pathways
+    g.save();
+    smoothBlob(g, p.x, p.y, p.rx * 0.98, p.ry * 0.98, pathSeed);
+    g.clip();
+    g.strokeStyle = "rgba(244,235,215,.48)";
+    g.lineWidth = 3.2;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(p.x - p.rx * 0.8, p.y + p.ry * 0.2);
+    g.bezierCurveTo(p.x - p.rx * 0.2, p.y - p.ry * 0.4, p.x + p.rx * 0.1, p.y + p.ry * 0.55, p.x + p.rx * 0.9, p.y + p.ry * 0.1);
+    g.stroke();
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(p.x - p.rx * 0.1, p.y - p.ry * 0.9);
+    g.bezierCurveTo(p.x, p.y - p.ry * 0.1, p.x + p.rx * 0.3, p.y + p.ry * 0.2, p.x + p.rx * 0.2, p.y + p.ry * 0.9);
+    g.stroke();
+
+    // lake for lake parks
+    if (p.type === "lake") {
+      const lx = p.x - p.rx * 0.18;
+      const ly = p.y + p.ry * 0.1;
+      const lake = g.createRadialGradient(lx - 10, ly - 10, 2, lx, ly, p.rx * 0.55);
+      lake.addColorStop(0, "#9fc2ba");
+      lake.addColorStop(1, "#6f9c98");
+      g.fillStyle = lake;
+      smoothBlob(g, lx, ly, p.rx * 0.45, p.ry * 0.36, pathSeed + 8);
+      g.fill();
+      g.strokeStyle = "rgba(239,233,213,.58)";
+      g.lineWidth = 1.6;
+      g.stroke();
+      g.fillStyle = "rgba(244,237,218,.26)";
+      g.beginPath(); g.ellipse(lx - 12, ly - 3, p.rx * 0.17, 3.5, -0.14, 0, Math.PI * 2); g.fill();
+      drawTree(g, lx + p.rx * 0.35, ly - p.ry * 0.22, 7, rnd);
+    }
+
+    // trees
+    const count = p.type === "campus" ? 35 : 26;
+    for (let i = 0; i < count; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(rnd()) * 0.85;
+      const tx = p.x + Math.cos(a) * p.rx * r;
+      const ty = p.y + Math.sin(a) * p.ry * r;
+      drawTree(g, tx, ty, 3.8 + rnd() * 4.6, rnd);
+    }
+
+    if (p.type === "campus") {
+      for (let i = 0; i < 7; i++) {
+        const bx = p.x - p.rx * 0.45 + (i % 4) * 40 + rnd() * 8;
+        const by = p.y - p.ry * 0.2 + Math.floor(i / 4) * 45 + rnd() * 5;
+        g.fillStyle = "rgba(138,83,62,.7)";
+        g.fillRect(bx, by, 25, 11);
+        g.fillStyle = "rgba(98,128,104,.7)";
+        g.fillRect(bx + 2, by + 2, 21, 3.5);
+      }
+    }
+
+    // shrub rings
+    g.strokeStyle = "rgba(212,224,194,.24)";
+    g.lineWidth = 6;
+    g.beginPath();
+    g.ellipse(p.x + 2, p.y, p.rx * 0.94, p.ry * 0.9, 0, 0.2, 2.2);
+    g.stroke();
+    g.restore();
+
+    // name engraved on map, small
+    g.fillStyle = "rgba(54,78,58,.5)";
+    g.font = '600 10px "Songti SC","SimSun",serif';
+    g.textAlign = "center";
+    g.fillText(p.name, p.x, p.y + p.ry + 16);
+    g.restore();
+  }
+
+  function drawMountainPark(g, p) {
+    g.save();
+    // soft field
+    smoothBlob(g, p.x, p.y, p.rx, p.ry, 33341, 36);
+    const grad = g.createRadialGradient(p.x - 90, p.y - 100, 20, p.x, p.y, p.rx);
+    grad.addColorStop(0, "#aebc9f");
+    grad.addColorStop(0.6, "#91a484");
+    grad.addColorStop(1, "#7b9276");
+    g.fillStyle = grad;
+    g.fill();
+    g.strokeStyle = "rgba(83,106,77,.34)";
+    g.lineWidth = 1.2;
+    g.stroke();
+
+    const rnd = mulberry32(88231);
+    // contour terraces
+    for (let i = 0; i < 8; i++) {
+      g.beginPath();
+      g.ellipse(p.x - 20 + rnd() * 30, p.y + 4 + rnd() * 24, p.rx * (0.18 + i * 0.065), p.ry * (0.16 + i * 0.06), -0.16, 0, Math.PI * 2);
+      g.strokeStyle = `rgba(226,233,206,${0.12 + rnd() * 0.1})`;
+      g.lineWidth = 1;
+      g.stroke();
+    }
+    // three hills
+    const hills = [
+      [p.x - 140, p.y + 20, 172, 100],
+      [p.x + 20, p.y - 8, 205, 122],
+      [p.x + 180, p.y + 24, 148, 90]
+    ];
+    hills.forEach((hh, i) => {
+      smoothBlob(g, hh[0], hh[1], hh[2], hh[3], 112 + i, 24);
+      g.fillStyle = i === 1 ? "rgba(111,135,102,.44)" : "rgba(121,145,111,.34)";
+      g.fill();
+      g.strokeStyle = "rgba(74,99,71,.18)";
+      g.lineWidth = 0.9;
+      g.stroke();
+      // ridge strokes
+      g.beginPath();
+      g.moveTo(hh[0] - hh[2] * 0.55, hh[1] + 12);
+      g.quadraticCurveTo(hh[0] - hh[2] * 0.08, hh[1] - hh[3] * 0.4, hh[0] + hh[2] * 0.52, hh[1] + 8);
+      g.stroke();
+    });
+    // winding trails
+    g.strokeStyle = "rgba(242,234,213,.55)";
+    g.lineWidth = 2.2;
+    g.setLineDash([5, 5]);
+    g.beginPath();
+    g.moveTo(p.x + 260, p.y + 180);
+    g.bezierCurveTo(p.x + 120, p.y + 95, p.x + 90, p.y + 65, p.x - 20, p.y - 55);
+    g.bezierCurveTo(p.x - 100, p.y - 115, p.x - 170, p.y - 122, p.x - 240, p.y - 160);
+    g.stroke();
+    g.setLineDash([]);
+    // trees
+    for (let i = 0; i < 85; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(rnd()) * 0.93;
+      drawTree(g, p.x + Math.cos(a) * p.rx * r, p.y + Math.sin(a) * p.ry * r, 2.8 + rnd() * 4.2, rnd);
+    }
+    // cloud wisps
+    g.strokeStyle = "rgba(249,244,230,.42)";
+    g.lineWidth = 3;
+    g.lineCap = "round";
+    for (let i = 0; i < 4; i++) {
+      const cx = p.x - 180 + rnd() * 360;
+      const cy = p.y - 80 + rnd() * 130;
+      g.beginPath();
+      g.moveTo(cx - 30, cy);
+      g.bezierCurveTo(cx - 12, cy - 8, cx + 8, cy + 5, cx + 34, cy - 2);
+      g.stroke();
+    }
+    g.fillStyle = "rgba(48,77,55,.46)";
+    g.font = '600 10px "Songti SC","SimSun",serif';
+    g.textAlign = "center";
+    g.fillText(p.name, p.x, p.y + p.ry + 15);
+    g.restore();
+  }
+
+  function drawPlazaPark(g, p) {
+    g.save();
+    g.fillStyle = "rgba(80,100,74,.14)";
+    rr(g, p.x - p.rx + 3, p.y - p.ry + 4, p.rx * 2, p.ry * 2, 6);
+    g.fill();
+    g.fillStyle = "#e6ddc8";
+    rr(g, p.x - p.rx, p.y - p.ry, p.rx * 2, p.ry * 2, 5);
+    g.fill();
+    g.strokeStyle = "rgba(114,102,77,.28)";
+    g.lineWidth = 1;
+    g.stroke();
+    // paving grid
+    g.save();
+    rr(g, p.x - p.rx, p.y - p.ry, p.rx * 2, p.ry * 2, 5);
+    g.clip();
+    g.strokeStyle = "rgba(154,140,111,.22)";
+    g.lineWidth = 0.7;
+    for (let x = p.x - p.rx; x < p.x + p.rx; x += 17) {
+      g.beginPath(); g.moveTo(x, p.y - p.ry); g.lineTo(x + 30, p.y + p.ry); g.stroke();
+    }
+    for (let y = p.y - p.ry; y < p.y + p.ry; y += 16) {
+      g.beginPath(); g.moveTo(p.x - p.rx, y); g.lineTo(p.x + p.rx, y); g.stroke();
+    }
+    // lawn ellipses
+    g.fillStyle = "#a9b898";
+    g.beginPath(); g.ellipse(p.x - 82, p.y + 5, 26, 19, -0.2, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(p.x + 82, p.y + 8, 29, 17, 0.25, 0, Math.PI * 2); g.fill();
+    // central pool
+    g.fillStyle = "#9ebebb";
+    g.beginPath(); g.ellipse(p.x, p.y + 1, 46, 22, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(244,236,215,.7)";
+    g.lineWidth = 1.8;
+    g.stroke();
+    g.fillStyle = "rgba(240,234,216,.23)";
+    g.beginPath(); g.ellipse(p.x - 10, p.y - 5, 20, 4, -0.12, 0, Math.PI * 2); g.fill();
+    // little people dots
+    const rnd = mulberry32(612);
+    for (let i = 0; i < 20; i++) {
+      g.fillStyle = "rgba(86,82,66,.42)";
+      g.beginPath(); g.arc(p.x - 110 + rnd() * 220, p.y - 55 + rnd() * 105, 1.2, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+    g.fillStyle = "rgba(54,78,58,.52)";
+    g.font = '600 10px "Songti SC","SimSun",serif';
+    g.textAlign = "center";
+    g.fillText(p.name, p.x, p.y + p.ry + 16);
+    g.restore();
+  }
+
+  function drawIslands(g) {
+    const p = D.PARKS.find(x => x.id === "ersha");
+    if (!p) return;
+    const rnd = mulberry32(9182);
+    g.save();
+    g.fillStyle = "rgba(37,77,75,.22)";
+    smoothBlob(g, p.x + 3, p.y + 6, p.rx, p.ry, 77, 28);
+    g.fill();
+    g.fillStyle = "#b7c0a7";
+    smoothBlob(g, p.x, p.y, p.rx, p.ry, 77, 28);
+    g.fill();
+    g.strokeStyle = "rgba(238,229,208,.7)";
+    g.lineWidth = 2.4;
+    g.stroke();
+    g.strokeStyle = "rgba(247,240,224,.48)";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(p.x - p.rx * 0.85, p.y + 2);
+    g.quadraticCurveTo(p.x, p.y - 12, p.x + p.rx * 0.8, p.y + 3);
+    g.stroke();
+    for (let i = 0; i < 28; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(rnd()) * 0.82;
+      drawTree(g, p.x + Math.cos(a) * p.rx * r, p.y + Math.sin(a) * p.ry * r, 2.4 + rnd() * 2.5, rnd);
+    }
+    g.fillStyle = "rgba(145,91,68,.55)";
+    g.fillRect(p.x - 58, p.y - 5, 17, 8);
+    g.fillRect(p.x + 35, p.y - 9, 21, 9);
+    g.fillStyle = "rgba(60,82,64,.48)";
+    g.font = '500 8px "Songti SC","SimSun",serif';
+    g.textAlign = "center";
+    g.fillText("二沙岛", p.x, p.y + p.ry + 13);
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // Roads
+  // ---------------------------------------------------------
+  function drawRoads(g) {
+    g.save();
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    // minor lanes
+    D.MINOR_LANES.forEach(lane => {
+      line(g, lane.pts);
+      g.strokeStyle = "rgba(115,103,79,.15)";
+      g.lineWidth = lane.w + 2.6;
+      g.stroke();
+      line(g, lane.pts);
+      g.strokeStyle = "rgba(246,239,224,.7)";
+      g.lineWidth = lane.w;
+      g.stroke();
+    });
+    // all named roads, quiet outer edge and light centre
+    D.ROADS.forEach(r => {
+      const rw = r.w * (r.major ? 0.82 : 0.9);
+      line(g, r.pts);
+      g.strokeStyle = "rgba(111,99,76,.17)";
+      g.lineWidth = rw + 4;
+      g.stroke();
+      line(g, r.pts);
+      g.strokeStyle = r.major ? "#f3ecdb" : "#f1ead8";
+      g.lineWidth = rw;
+      g.stroke();
+      line(g, r.pts);
+      g.strokeStyle = "rgba(255,252,242,.62)";
+      g.lineWidth = Math.max(2, rw - 6);
+      g.stroke();
+      if (r.major) {
+        line(g, r.pts);
+        g.strokeStyle = "rgba(177,150,103,.45)";
+        g.lineWidth = 1;
+        g.setLineDash([8, 12]);
+        g.stroke();
+        g.setLineDash([]);
+      }
+    });
+
+    // main road labels
+    const labels = [
+      { text: "环市路", x: 1135, y: 603, a: -0.02 },
+      { text: "中山路", x: 1570, y: 795, a: -0.03 },
+      { text: "沿江路", x: 2180, y: 1080, a: -0.02 },
+      { text: "天河路", x: 2310, y: 674, a: -0.01 },
+      { text: "黄埔大道", x: 2610, y: 987, a: -0.02 },
+      { text: "解放路", x: 949, y: 664, a: 1.53 },
+      { text: "广州大道", x: 1726, y: 450, a: 1.53 },
+      { text: "猎德大道", x: 2252, y: 680, a: 1.56 },
+      { text: "科韵路", x: 2790, y: 550, a: 1.55 },
+      { text: "新港路", x: 1870, y: 1472, a: -0.03 },
+      { text: "江南大道", x: 1262, y: 1760, a: 1.53 },
+      { text: "滨江路", x: 1380, y: 1124, a: -0.02 },
+      { text: "阅江路", x: 2180, y: 1372, a: -0.01 },
+      { text: "花城大道", x: 2070, y: 947, a: 0.01 },
+      { text: "同福路", x: 1270, y: 1448, a: 0.08 },
+      { text: "恩宁路", x: 790, y: 1000, a: -0.03 },
+      { text: "体育西路", x: 1978, y: 812, a: 1.55 }
+    ];
+    g.font = '500 8px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    labels.forEach(l => {
+      g.save();
+      g.translate(l.x, l.y);
+      g.rotate(l.a);
+      g.strokeStyle = "rgba(246,240,226,.8)";
+      g.lineWidth = 3.2;
+      g.strokeText(l.text, 0, 0);
+      g.fillStyle = "rgba(113,101,77,.62)";
+      g.fillText(l.text, 0, 0);
+      g.restore();
+    });
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // River, bridges
+  // ---------------------------------------------------------
+  function drawRiver(g) {
+    const rnd = mulberry32(5511);
+    g.save();
+
+    // bank shadow
+    riverPath(g, 13);
+    g.strokeStyle = "rgba(77,108,99,.18)";
+    g.lineWidth = 18;
+    g.stroke();
+
+    riverPath(g);
+    g.save();
+    g.clip();
+    const grad = g.createLinearGradient(0, riverTop(1500) - 20, 0, riverBottom(1500) + 20);
+    grad.addColorStop(0, "#99bdb5");
+    grad.addColorStop(0.25, RIVER_LIGHT);
+    grad.addColorStop(0.56, "#78a4a1");
+    grad.addColorStop(1, RIVER_DARK);
+    g.fillStyle = grad;
+    g.fillRect(0, riverTop(0) - 80, W, D.RIVER.thickness + 210);
+
+    // light on the water
+    const glow = g.createLinearGradient(0, riverTop(900), 0, riverBottom(900));
+    glow.addColorStop(0, "rgba(235,235,208,.15)");
+    glow.addColorStop(0.4, "rgba(237,239,217,.03)");
+    glow.addColorStop(1, "rgba(38,93,94,.15)");
+    g.fillStyle = glow;
+    g.fillRect(0, riverTop(0), W, D.RIVER.thickness + 30);
+
+    // wave strokes
+    for (let i = 0; i < 240; i++) {
+      const x = rnd() * W;
+      const top = riverTop(x);
+      const bot = riverBottom(x);
+      const y = top + 14 + rnd() * (bot - top - 25);
+      const len = 5 + rnd() * 34;
+      g.strokeStyle = rnd() < 0.1 ? "rgba(241,238,215,.28)" : "rgba(223,234,216,.15)";
+      g.lineWidth = 0.7 + rnd() * 0.9;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.bezierCurveTo(x + len * 0.3, y - 1.8, x + len * 0.7, y + 1.8, x + len, y - 0.6);
+      g.stroke();
+    }
+    // darker band along southern side
+    g.fillStyle = "rgba(44,90,90,.12)";
+    for (let x = 0; x < W; x += 60) {
+      const top = riverTop(x);
+      const bot = riverBottom(x);
+      g.beginPath();
+      g.ellipse(x + 25, bot - 23, 70, 13, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    // river name
+    g.font = '400 42px "STKaiti","KaiTi","Songti SC",serif';
+    g.fillStyle = "rgba(239,238,216,.28)";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    const text = "珠  江";
+    [620, 1580, 2500].forEach(x => {
+      g.save();
+      g.translate(x, riverTop(x) + 60);
+      g.rotate(-0.015);
+      g.fillText(text, 0, 0);
+      g.restore();
+    });
+    g.font = '400 8px "Helvetica Neue",sans-serif';
+    g.fillStyle = "rgba(238,236,217,.27)";
+    g.fillText("P E A R L   R I V E R", 1590, riverTop(1590) + 96);
+    g.restore(); // clip
+
+    // bank edges
+    riverPath(g);
+    g.strokeStyle = "rgba(71,97,84,.55)";
+    g.lineWidth = 2;
+    g.stroke();
+    // shore reeds and trees
+    for (let i = 0; i < 70; i++) {
+      const x = rnd() * W;
+      const onNorth = rnd() < 0.5;
+      const y = (onNorth ? riverTop(x) : riverBottom(x)) + (onNorth ? -4 : 4);
+      if (isWater(x, y)) continue;
+      g.strokeStyle = "rgba(79,100,74,.36)";
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(x, y + 3);
+      g.quadraticCurveTo(x + 2, y - 4, x + (rnd() - 0.5) * 7, y - 8 - rnd() * 5);
+      g.stroke();
+    }
+    // ripples around bridge piers
+    BRIDGES.forEach(b => {
+      const top = riverTop(b.x);
+      const bot = riverBottom(b.x);
+      g.strokeStyle = "rgba(232,238,217,.27)";
+      g.lineWidth = 1;
+      [top + 35, bot - 34].forEach(y => {
+        g.beginPath();
+        g.ellipse(b.x, y, b.w * 0.8, 9, 0, 0, Math.PI * 2);
+        g.stroke();
+      });
+    });
+    g.restore();
+  }
+
+  function drawBridges(g) {
+    g.save();
+    BRIDGES.forEach(b => {
+      const top = riverTop(b.x);
+      const bot = riverBottom(b.x);
+      const y0 = top - 25;
+      const y1 = bot + 25;
+      const h = y1 - y0;
+      const x = b.x - b.w / 2;
+
+      // shadow on water
+      g.fillStyle = "rgba(37,69,68,.22)";
+      rr(g, x + 7, y0 + 8, b.w, h, 3);
+      g.fill();
+
+      // deck
+      rr(g, x, y0, b.w, h, 2);
+      g.fillStyle = "#e5dabf";
+      g.fill();
+      g.strokeStyle = "rgba(110,96,70,.42)";
+      g.lineWidth = 1.1;
+      g.stroke();
+
+      // road surface
+      g.fillStyle = "#f5eddc";
+      g.fillRect(x + 13, y0, b.w - 26, h);
+      g.strokeStyle = "rgba(121,106,80,.25)";
+      g.lineWidth = 0.7;
+      g.beginPath(); g.moveTo(x + 13, y0); g.lineTo(x + 13, y1); g.stroke();
+      g.beginPath(); g.moveTo(x + b.w - 13, y0); g.lineTo(x + b.w - 13, y1); g.stroke();
+      // centre dash
+      g.setLineDash([7, 9]);
+      g.strokeStyle = "rgba(173,144,91,.55)";
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(b.x, y0 + 4); g.lineTo(b.x, y1 - 4); g.stroke();
+      g.setLineDash([]);
+
+      // railings / structure
+      g.strokeStyle = "rgba(87,78,58,.55)";
+      g.lineWidth = 1.3;
+      g.beginPath(); g.moveTo(x + 2, y0 + 3); g.lineTo(x + 2, y1 - 3); g.stroke();
+      g.beginPath(); g.moveTo(x + b.w - 2, y0 + 3); g.lineTo(x + b.w - 2, y1 - 3); g.stroke();
+      if (b.id === "haizhu") {
+        g.strokeStyle = "rgba(96,84,62,.32)";
+        g.lineWidth = 0.8;
+        for (let y = y0 + 10; y < y1 - 8; y += 19) {
+          g.beginPath(); g.moveTo(x + 4, y); g.lineTo(x + 11, y + 9); g.lineTo(x + 4, y + 18); g.stroke();
+          g.beginPath(); g.moveTo(x + b.w - 4, y); g.lineTo(x + b.w - 11, y + 9); g.lineTo(x + b.w - 4, y + 18); g.stroke();
+        }
+      }
+      // little shadow under railings
+      g.strokeStyle = "rgba(60,76,62,.15)";
+      g.lineWidth = 5;
+      g.beginPath(); g.moveTo(x + 10, y0 + 7); g.lineTo(x + 10, y1 - 7); g.stroke();
+
+      // bridge name
+      g.save();
+      g.translate(b.x + b.w / 2 + 15, (y0 + y1) / 2);
+      g.rotate(-Math.PI / 2);
+      g.font = '500 8px "Songti SC","SimSun",serif';
+      g.fillStyle = "rgba(89,79,60,.68)";
+      g.textAlign = "center";
+      g.fillText(b.name, 0, 0);
+      g.restore();
+    });
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // Public transport lines drawn onto the paper map
+  // ---------------------------------------------------------
+  function drawTransit(g) {
+    if (!D.TRANSIT_LINES || !D.TRANSIT_STOPS) return;
+    if (!transitStopMap) {
+      transitStopMap = {};
+      D.TRANSIT_STOPS.forEach(s => { transitStopMap[s.id] = s; });
+    }
+    g.save();
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    D.TRANSIT_LINES.forEach(transitLine => {
+      const pts = transitLine.stops.map(id => transitStopMap[id]).filter(Boolean).map(s => [s.x, s.y]);
+      if (pts.length < 2) return;
+      const metro = transitLine.mode === "metro";
+      // A pale paper halo keeps the coloured line legible over blocks.
+      line(g, pts);
+      g.strokeStyle = "rgba(248,242,229,.62)";
+      g.lineWidth = metro ? 5.4 : 4;
+      g.stroke();
+      line(g, pts);
+      g.strokeStyle = transitLine.color;
+      g.globalAlpha = metro ? 0.62 : 0.34;
+      g.lineWidth = metro ? 2.2 : 1.35;
+      g.setLineDash(metro ? [] : [6, 8]);
+      g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+      // line label at the middle of the route
+      const a = pts[Math.floor(pts.length / 2) - 1];
+      const b = pts[Math.floor(pts.length / 2)];
+      if (a && b) {
+        const mx = (a[0] + b[0]) / 2;
+        const my = (a[1] + b[1]) / 2;
+        const label = transitLine.short;
+        g.font = '600 7px "PingFang SC","Microsoft YaHei",sans-serif';
+        const tw = g.measureText(label).width + 10;
+        g.fillStyle = "rgba(249,243,231,.94)";
+        rr(g, mx - tw / 2, my - 13, tw, 13, 6);
+        g.fill();
+        g.strokeStyle = transitLine.color;
+        g.lineWidth = 0.8;
+        g.stroke();
+        g.fillStyle = transitLine.color;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(label, mx, my - 6.5);
+      }
+    });
+    // station rings
+    D.TRANSIT_STOPS.forEach(stop => {
+      g.beginPath();
+      g.arc(stop.x, stop.y, 3.8, 0, Math.PI * 2);
+      g.fillStyle = "rgba(248,242,229,.92)";
+      g.fill();
+      g.strokeStyle = stop.modes.includes("metro") ? "#426c70" : "#8b7445";
+      g.lineWidth = 1.1;
+      g.stroke();
+      if (stop.modes.includes("metro")) {
+        g.beginPath();
+        g.arc(stop.x, stop.y, 1.6, 0, Math.PI * 2);
+        g.fillStyle = "#426c70";
+        g.fill();
+      } else {
+        g.fillStyle = "#8b7445";
+        g.fillRect(stop.x - 1.4, stop.y - 1.4, 2.8, 2.8);
+      }
+    });
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // Landmarks
+  // ---------------------------------------------------------
+  function drawLandmarks(g) {
+    const drawFns = {
+      station: drawStation,
+      ancestral: drawAncestral,
+      fiveRams: drawFiveRams,
+      hall: drawHall,
+      arcade: drawArcade,
+      alley: drawAlley,
+      arch: drawArch,
+      shamian: drawShamian,
+      cbd: drawCBD,
+      stadium: drawStadium,
+      village: drawVillage,
+      plaza: drawPlazaIcon,
+      tower: drawTower,
+      expo: drawExpo,
+      gate: drawGate,
+      mountain: drawMountainIcon,
+      lake: function () {}
+    };
+    D.LANDMARKS.forEach(lm => {
+      const fn = drawFns[lm.draw];
+      if (!fn) return;
+      g.save();
+      fn(g, lm.x, lm.y);
+      g.restore();
+    });
+  }
+
+  function shadowEllipse(g, x, y, rx, ry, alpha) {
+    g.fillStyle = `rgba(72,65,47,${alpha || 0.16})`;
+    g.beginPath();
+    g.ellipse(x + 5, y + 7, rx, ry, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  function iconLabel(g, text, x, y, size, align) {
+    g.save();
+    g.font = `600 ${size || 11}px "Songti SC","STSong","SimSun",serif`;
+    g.textAlign = align || "center";
+    g.textBaseline = "middle";
+    g.strokeStyle = "rgba(247,241,229,.92)";
+    g.lineWidth = 4;
+    g.lineJoin = "round";
+    g.strokeText(text, x, y);
+    g.fillStyle = "#35493b";
+    g.fillText(text, x, y);
+    g.restore();
+  }
+
+  function drawStation(g, x, y) {
+    shadowEllipse(g, x, y, 63, 15, 0.18);
+    // forecourt
+    g.fillStyle = "rgba(228,219,199,.7)";
+    rr(g, x - 72, y + 8, 144, 24, 2);
+    g.fill();
+    g.strokeStyle = "rgba(119,104,78,.2)";
+    g.lineWidth = 0.6;
+    for (let i = -4; i <= 4; i++) {
+      g.beginPath(); g.moveTo(x + i * 15, y + 9); g.lineTo(x + i * 17, y + 31); g.stroke();
+    }
+    // wings
+    g.fillStyle = "#e4d8bf";
+    g.fillRect(x - 57, y - 16, 40, 25);
+    g.fillRect(x + 18, y - 16, 40, 25);
+    g.fillStyle = "rgba(154,132,98,.28)";
+    g.fillRect(x - 57, y - 16, 40, 5);
+    g.fillRect(x + 18, y - 16, 40, 5);
+    // main block
+    g.fillStyle = "#efe3cb";
+    g.fillRect(x - 28, y - 25, 56, 35);
+    g.strokeStyle = "rgba(104,87,61,.45)";
+    g.lineWidth = 0.7;
+    g.strokeRect(x - 28, y - 25, 56, 35);
+    // windows
+    g.fillStyle = "rgba(92,119,107,.52)";
+    for (let i = 0; i < 5; i++) g.fillRect(x - 23 + i * 10, y - 14, 4, 9);
+    // green tiled roof
+    g.fillStyle = "#697f6b";
+    g.beginPath();
+    g.moveTo(x - 66, y - 24);
+    g.quadraticCurveTo(x - 50, y - 39, x - 30, y - 38);
+    g.lineTo(x + 30, y - 38);
+    g.quadraticCurveTo(x + 50, y - 39, x + 66, y - 24);
+    g.quadraticCurveTo(x + 38, y - 30, x, y - 31);
+    g.quadraticCurveTo(x - 38, y - 30, x - 66, y - 24);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = "rgba(54,75,58,.6)";
+    g.lineWidth = 0.8;
+    g.stroke();
+    g.strokeStyle = "rgba(225,226,197,.16)";
+    for (let i = 0; i < 8; i++) {
+      g.beginPath(); g.moveTo(x - 56 + i * 14, y - 30); g.lineTo(x - 62 + i * 16, y - 23); g.stroke();
+    }
+    // clock tower
+    g.fillStyle = "#d7c5a5";
+    g.fillRect(x - 13, y - 60, 26, 38);
+    g.fillStyle = "#f1e6ce";
+    g.fillRect(x - 10, y - 57, 20, 15);
+    g.beginPath(); g.arc(x, y - 49, 7, 0, Math.PI * 2);
+    g.fillStyle = "#f8f1df";
+    g.fill();
+    g.strokeStyle = "#5b6453";
+    g.lineWidth = 0.8;
+    g.stroke();
+    g.beginPath(); g.moveTo(x, y - 49); g.lineTo(x, y - 54); g.moveTo(x, y - 49); g.lineTo(x + 3, y - 47); g.stroke();
+    g.fillStyle = "#627966";
+    g.beginPath();
+    g.moveTo(x - 18, y - 60);
+    g.quadraticCurveTo(x, y - 74, x + 18, y - 60);
+    g.quadraticCurveTo(x, y - 65, x - 18, y - 60);
+    g.fill();
+    g.strokeStyle = "rgba(54,75,58,.5)";
+    g.stroke();
+    g.font = '500 7px "Songti SC","SimSun",serif';
+    g.fillStyle = "rgba(66,77,61,.72)";
+    g.textAlign = "center";
+    g.fillText("广州站", x, y - 2);
+    // flag
+    g.strokeStyle = "rgba(92,82,60,.6)";
+    g.lineWidth = 0.6;
+    g.beginPath(); g.moveTo(x - 45, y + 8); g.lineTo(x - 45, y - 20); g.stroke();
+    g.fillStyle = "#b94b38";
+    g.fillRect(x - 45, y - 20, 9, 5);
+    iconLabel(g, "广州站", x, y + 54, 12);
+  }
+
+  function drawAncestral(g, x, y) {
+    shadowEllipse(g, x, y, 55, 15, 0.15);
+    g.fillStyle = "rgba(228,218,197,.62)";
+    rr(g, x - 64, y + 3, 128, 17, 2);
+    g.fill();
+    // walls
+    g.fillStyle = "#b7745d";
+    g.fillRect(x - 38, y - 20, 24, 22);
+    g.fillRect(x + 14, y - 20, 24, 22);
+    g.fillStyle = "#a9634f";
+    g.fillRect(x - 12, y - 26, 24, 28);
+    // green roofs with upturned ends
+    const roof = (rx, ry, rw, rh) => {
+      g.beginPath();
+      g.moveTo(rx - rw / 2, ry);
+      g.quadraticCurveTo(rx - rw / 2 - 6, ry - 3, rx - rw / 2 + 3, ry - rh);
+      g.lineTo(rx + rw / 2 - 3, ry - rh);
+      g.quadraticCurveTo(rx + rw / 2 + 6, ry - 3, rx + rw / 2, ry);
+      g.quadraticCurveTo(rx, ry + 4, rx - rw / 2, ry);
+      g.closePath();
+      g.fillStyle = "#4d6556";
+      g.fill();
+      g.strokeStyle = "rgba(36,54,43,.5)";
+      g.lineWidth = 0.7;
+      g.stroke();
+      g.strokeStyle = "rgba(226,222,190,.2)";
+      g.lineWidth = 0.6;
+      g.beginPath();
+      for (let i = -2; i <= 2; i++) {
+        g.moveTo(rx + i * rw * 0.18, ry - 1);
+        g.lineTo(rx + i * rw * 0.12, ry - rh);
+      }
+      g.stroke();
+    };
+    roof(x - 26, y - 20, 32, 9);
+    roof(x + 26, y - 20, 32, 9);
+    roof(x, y - 25, 33, 11);
+    // courtyard
+    g.fillStyle = "rgba(232,220,196,.8)";
+    g.fillRect(x - 11, y - 3, 22, 11);
+    g.strokeStyle = "rgba(99,82,58,.3)";
+    g.strokeRect(x - 11, y - 3, 22, 11);
+    g.strokeStyle = "rgba(205,190,163,.75)";
+    g.beginPath(); g.moveTo(x - 36, y + 1); g.lineTo(x - 14, y + 1); g.stroke();
+    g.beginPath(); g.moveTo(x + 14, y + 1); g.lineTo(x + 36, y + 1); g.stroke();
+    // trees
+    drawTree(g, x - 52, y + 8, 7, mulberry32(1));
+    drawTree(g, x + 52, y + 6, 8, mulberry32(2));
+    iconLabel(g, "陈家祠", x, y + 48, 12);
+  }
+
+  function drawFiveRams(g, x, y) {
+    // little rocky hill
+    g.fillStyle = "rgba(121,129,103,.6)";
+    g.beginPath();
+    g.moveTo(x - 32, y + 17);
+    g.quadraticCurveTo(x - 20, y - 7, x - 4, y - 14);
+    g.quadraticCurveTo(x + 12, y - 7, x + 28, y + 17);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = "rgba(68,86,65,.4)";
+    g.lineWidth = 0.8;
+    g.stroke();
+    // five tiny rams
+    const rnd = mulberry32(2901);
+    for (let i = 0; i < 5; i++) {
+      const sx = x - 24 + i * 11 + rnd() * 2;
+      const sy = y + 7 - i * 2 - Math.abs(2 - i) * 4;
+      g.fillStyle = "#e6dbc2";
+      g.beginPath();
+      g.ellipse(sx, sy, 5, 3.1, -0.2, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath(); g.arc(sx + 4, sy - 2, 2.1, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = "rgba(104,94,71,.55)";
+      g.lineWidth = 0.6;
+      g.beginPath();
+      g.arc(sx + 3, sy - 2.8, 1.5, 3.5, 5.4);
+      g.stroke();
+      g.beginPath(); g.moveTo(sx - 4, sy + 2); g.lineTo(sx - 5, sy + 7); g.stroke();
+    }
+    iconLabel(g, "五羊石像", x, y + 72, 11);
+  }
+
+  function drawHall(g, x, y) {
+    shadowEllipse(g, x, y, 43, 12, 0.15);
+    // base
+    g.fillStyle = "#e8dcc2";
+    g.fillRect(x - 39, y - 4, 78, 11);
+    g.strokeStyle = "rgba(101,86,62,.25)";
+    g.strokeRect(x - 39, y - 4, 78, 11);
+    // walls
+    g.fillStyle = "#d6c4a4";
+    g.fillRect(x - 30, y - 20, 60, 19);
+    g.fillStyle = "rgba(146,117,79,.25)";
+    for (let i = 0; i < 5; i++) g.fillRect(x - 23 + i * 11, y - 16, 4, 12);
+    // octagonal blue roof
+    g.beginPath();
+    g.moveTo(x, y - 44);
+    g.lineTo(x + 38, y - 27);
+    g.lineTo(x + 33, y - 15);
+    g.lineTo(x - 33, y - 15);
+    g.lineTo(x - 38, y - 27);
+    g.closePath();
+    const roofGrad = g.createLinearGradient(x, y - 44, x, y - 15);
+    roofGrad.addColorStop(0, "#5c8490");
+    roofGrad.addColorStop(1, "#345d6b");
+    g.fillStyle = roofGrad;
+    g.fill();
+    g.strokeStyle = "rgba(45,72,81,.65)";
+    g.lineWidth = 0.8;
+    g.stroke();
+    g.strokeStyle = "rgba(220,226,207,.23)";
+    for (let i = 1; i < 5; i++) {
+      g.beginPath();
+      g.moveTo(x, y - 44);
+      g.lineTo(x - 38 + i * 19, y - 27);
+      g.stroke();
+    }
+    g.fillStyle = "#b9a57c";
+    g.beginPath(); g.arc(x, y - 45, 3, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#f1e8d3";
+    g.fillRect(x - 4, y - 2, 8, 8);
+    iconLabel(g, "中山纪念堂", x, y + 47, 11);
+  }
+
+  function drawArcade(g, x, y) {
+    shadowEllipse(g, x, y, 67, 12, 0.14);
+    for (let i = 0; i < 7; i++) {
+      const bx = x - 63 + i * 18;
+      const hgt = 21 + (i % 3) * 3;
+      g.fillStyle = ["#cdaa88", "#d6b695", "#bf9d7e", "#d9ba98"][i % 4];
+      g.fillRect(bx, y - hgt, 16, hgt + 3);
+      g.fillStyle = "rgba(103,82,61,.3)";
+      g.fillRect(bx, y - hgt, 16, 3);
+      g.strokeStyle = "rgba(94,76,55,.45)";
+      g.lineWidth = 0.6;
+      // arches
+      g.beginPath();
+      g.arc(bx + 4, y - 4, 3.8, Math.PI, 0);
+      g.lineTo(bx + 8, y + 1);
+      g.lineTo(bx + 0.5, y + 1);
+      g.closePath();
+      g.stroke();
+      g.beginPath();
+      g.arc(bx + 12, y - 4, 2.6, Math.PI, 0);
+      g.lineTo(bx + 14.6, y + 1);
+      g.lineTo(bx + 9.4, y + 1);
+      g.stroke();
+      // red lanterns on second floor
+      if (i % 2 === 0) {
+        g.fillStyle = "#ad4a36";
+        g.beginPath(); g.ellipse(bx + 10, y - 15, 2, 3, 0, 0, Math.PI * 2); g.fill();
+      }
+    }
+    g.fillStyle = "#e7d8bc";
+    g.fillRect(x - 37, y + 2, 74, 6);
+    iconLabel(g, "上下九 · 骑楼", x, y + 46, 11);
+  }
+
+  function drawAlley(g, x, y) {
+    g.save();
+    g.strokeStyle = "rgba(224,216,198,.75)";
+    g.lineWidth = 8;
+    g.beginPath();
+    g.moveTo(x - 30, y + 15);
+    g.lineTo(x, y - 11);
+    g.lineTo(x + 28, y + 8);
+    g.stroke();
+    // walls
+    g.fillStyle = "rgba(231,222,203,.8)";
+    g.fillRect(x - 47, y - 24, 18, 32);
+    g.fillRect(x + 20, y - 28, 19, 34);
+    g.fillStyle = "rgba(253,250,239,.7)";
+    g.fillRect(x - 31, y - 19, 13, 21);
+    g.fillRect(x + 4, y - 24, 15, 23);
+    g.strokeStyle = "rgba(111,95,71,.4)";
+    g.lineWidth = 0.7;
+    g.strokeRect(x - 47, y - 24, 18, 32);
+    g.strokeRect(x + 20, y - 28, 19, 34);
+    // moon gate
+    g.strokeStyle = "#9d7d60";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(x - 8, y - 4, 8, Math.PI * 0.45, Math.PI * 1.55);
+    g.stroke();
+    g.fillStyle = "#a94d39";
+    g.beginPath(); g.arc(x + 37, y - 16, 2.2, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  function drawArch(g, x, y) {
+    shadowEllipse(g, x, y, 49, 9, 0.14);
+    // pillars
+    g.fillStyle = "#a94f3e";
+    g.fillRect(x - 35, y - 25, 5, 28);
+    g.fillRect(x + 30, y - 25, 5, 28);
+    g.fillStyle = "#8e3f32";
+    g.fillRect(x - 38, y + 1, 12, 4);
+    g.fillRect(x + 26, y + 1, 12, 4);
+    // roof
+    g.fillStyle = "#526d59";
+    g.beginPath();
+    g.moveTo(x - 46, y - 26);
+    g.quadraticCurveTo(x - 26, y - 35, x - 20, y - 43);
+    g.lineTo(x + 20, y - 43);
+    g.quadraticCurveTo(x + 26, y - 35, x + 46, y - 26);
+    g.quadraticCurveTo(x, y - 31, x - 46, y - 26);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = "rgba(44,63,49,.6)";
+    g.lineWidth = 0.8;
+    g.stroke();
+    // sign
+    g.fillStyle = "#e8d8b9";
+    g.fillRect(x - 17, y - 25, 34, 9);
+    g.strokeStyle = "#8b7152";
+    g.lineWidth = 0.5;
+    g.strokeRect(x - 17, y - 25, 34, 9);
+    g.font = '500 6px "Songti SC","SimSun",serif';
+    g.fillStyle = "#5d5542";
+    g.textAlign = "center";
+    g.fillText("北京路", x, y - 18.5);
+    // road in perspective
+    g.strokeStyle = "rgba(160,145,117,.5)";
+    g.lineWidth = 0.7;
+    g.beginPath(); g.moveTo(x - 25, y + 4); g.lineTo(x + 27, y + 4); g.stroke();
+    iconLabel(g, "北京路", x, y + 42, 12);
+  }
+
+  function drawShamian(g, x, y) {
+    // trees
+    drawTree(g, x - 54, y + 9, 11, mulberry32(44));
+    drawTree(g, x + 49, y + 1, 12, mulberry32(45));
+    drawTree(g, x - 18, y - 30, 8, mulberry32(46));
+    // buildings
+    for (let i = 0; i < 3; i++) {
+      const bx = x - 47 + i * 32;
+      g.fillStyle = i === 1 ? "#e6d8be" : "#decfb4";
+      g.fillRect(bx, y - 22, 28, 24);
+      g.fillStyle = "rgba(108,92,67,.26)";
+      g.fillRect(bx + 4, y - 26, 20, 4);
+      g.strokeStyle = "rgba(112,95,68,.36)";
+      g.lineWidth = 0.6;
+      g.strokeRect(bx, y - 22, 28, 24);
+      g.strokeStyle = "rgba(80,103,87,.55)";
+      for (let j = 0; j < 3; j++) {
+        g.beginPath();
+        g.arc(bx + 6 + j * 8, y - 8, 2.5, Math.PI, 0);
+        g.lineTo(bx + 8.5 + j * 8, y - 2);
+        g.lineTo(bx + 3.5 + j * 8, y - 2);
+        g.stroke();
+      }
+    }
+    // riverside promenade
+    g.strokeStyle = "rgba(239,231,212,.65)";
+    g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x - 70, y + 18); g.lineTo(x + 70, y + 16); g.stroke();
+    iconLabel(g, "沙面", x + 4, y + 51, 12);
+  }
+
+  function drawCBD(g, x, y) {
+    const towers = [
+      { dx: -78, h: 105, w: 25, color: "#7f9b98" },
+      { dx: -42, h: 155, w: 30, color: "#77938f" },
+      { dx: 4, h: 125, w: 27, color: "#93aaa1" },
+      { dx: 45, h: 180, w: 33, color: "#6e8c88" },
+      { dx: 88, h: 75, w: 24, color: "#9cac9f" }
+    ];
+    // skyline shadow
+    g.fillStyle = "rgba(58,86,78,.1)";
+    g.beginPath();
+    g.ellipse(x, y + 4, 115, 14, 0, 0, Math.PI * 2);
+    g.fill();
+    towers.forEach((t, i) => {
+      const bx = x + t.dx - t.w / 2;
+      const by = y - t.h;
+      g.fillStyle = "rgba(67,81,66,.13)";
+      g.fillRect(bx + 4, by + 4, t.w, t.h);
+      g.fillStyle = t.color;
+      g.fillRect(bx, by, t.w, t.h);
+      g.strokeStyle = "rgba(53,77,70,.5)";
+      g.lineWidth = 0.7;
+      g.strokeRect(bx, by, t.w, t.h);
+      // glass highlight
+      g.fillStyle = "rgba(222,230,213,.17)";
+      g.fillRect(bx + 3, by + 3, t.w * 0.32, t.h - 7);
+      // windows
+      g.strokeStyle = "rgba(232,231,207,.2)";
+      g.lineWidth = 0.55;
+      for (let wy = by + 8; wy < y - 6; wy += 7) {
+        g.beginPath(); g.moveTo(bx + 3, wy); g.lineTo(bx + t.w - 3, wy); g.stroke();
+      }
+      // tops
+      if (i === 3) {
+        g.strokeStyle = "rgba(55,80,73,.6)";
+        g.beginPath(); g.moveTo(x + t.dx, by); g.lineTo(x + t.dx, by - 14); g.stroke();
+      } else {
+        g.fillStyle = "rgba(216,220,201,.38)";
+        g.fillRect(bx + t.w * 0.25, by - 3, t.w * 0.5, 3);
+      }
+    });
+    // clouds at building height
+    g.strokeStyle = "rgba(248,241,226,.38)";
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.moveTo(x - 115, y - 106);
+    g.bezierCurveTo(x - 80, y - 112, x - 55, y - 97, x - 25, y - 102);
+    g.stroke();
+    iconLabel(g, "珠江新城", x + 12, y + 48, 11);
+  }
+
+  function drawStadium(g, x, y) {
+    shadowEllipse(g, x, y, 63, 26, 0.12);
+    g.save();
+    g.translate(x, y);
+    g.rotate(-0.07);
+    g.fillStyle = "rgba(242,236,220,.85)";
+    g.beginPath(); g.ellipse(0, 0, 53, 24, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(111,98,73,.45)";
+    g.lineWidth = 1;
+    g.stroke();
+    g.strokeStyle = "rgba(130,114,85,.23)";
+    g.lineWidth = 0.6;
+    for (let i = 1; i < 4; i++) {
+      g.beginPath(); g.ellipse(0, 0, 53 - i * 8, 24 - i * 3.4, 0, 0, Math.PI * 2); g.stroke();
+    }
+    g.fillStyle = "#8fa685";
+    g.beginPath(); g.ellipse(0, 0, 27, 11, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(247,241,223,.5)";
+    g.lineWidth = 0.6;
+    g.strokeRect(-14, -7, 28, 14);
+    g.restore();
+    iconLabel(g, "天河体育中心", x, y + 46, 10);
+  }
+
+  function drawVillage(g, x, y) {
+    // boundary
+    g.strokeStyle = "rgba(151,129,95,.25)";
+    g.setLineDash([4, 6]);
+    g.lineWidth = 0.8;
+    rr(g, x - 127, y - 70, 254, 125, 4);
+    g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = "rgba(178,77,52,.8)";
+    rr(g, x - 27, y + 55, 54, 13, 1);
+    g.fill();
+    g.font = '500 6px "Songti SC","SimSun",serif';
+    g.fillStyle = "#f7ecd4";
+    g.textAlign = "center";
+    g.fillText("石 牌 村", x, y + 64);
+    iconLabel(g, "石牌村 · 握手楼", x, y + 90, 11);
+  }
+
+  function drawPlazaIcon(g, x, y) {
+    // geometric paving/civic axis
+    g.strokeStyle = "rgba(126,112,84,.28)";
+    g.lineWidth = 0.8;
+    g.setLineDash([2, 4]);
+    g.beginPath();
+    g.moveTo(x - 105, y + 60);
+    g.lineTo(x - 30, y - 8);
+    g.lineTo(x + 85, y - 32);
+    g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = "rgba(177,71,51,.7)";
+    g.beginPath(); g.arc(x - 20, y + 22, 3.5, 0, Math.PI * 2); g.fill();
+    iconLabel(g, "花城广场", x, y + 49, 11);
+  }
+
+  function drawTower(g, x, y) {
+    // iconic tower, deliberately large — tourist-map style
+    g.save();
+    g.translate(x, y);
+    // base shadow
+    g.fillStyle = "rgba(55,74,63,.16)";
+    g.beginPath(); g.ellipse(4, 8, 46, 13, 0, 0, Math.PI * 2); g.fill();
+    // promenade
+    g.fillStyle = "rgba(232,223,203,.7)";
+    g.beginPath(); g.ellipse(0, 6, 63, 15, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(126,111,84,.25)";
+    g.lineWidth = 0.7;
+    g.stroke();
+    // legs
+    g.strokeStyle = "#3d655e";
+    g.lineWidth = 2.2;
+    g.fillStyle = "rgba(168,195,183,.46)";
+    g.beginPath();
+    g.moveTo(-19, 2);
+    g.bezierCurveTo(-23, -52, -13, -146, -6, -212);
+    g.lineTo(6, -212);
+    g.bezierCurveTo(13, -146, 23, -52, 19, 2);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    // lattice crossbars
+    g.strokeStyle = "rgba(60,96,88,.6)";
+    g.lineWidth = 0.65;
+    for (let i = 1; i < 16; i++) {
+      const t = i / 16;
+      const y1 = -t * 208;
+      const half = 19 - Math.sin(t * Math.PI) * 13;
+      if (i % 2 === 0) {
+        g.beginPath(); g.moveTo(-half, y1); g.lineTo(half, y1); g.stroke();
+      }
+      g.beginPath();
+      g.moveTo(-half, y1);
+      g.lineTo(half, y1 - 14);
+      g.stroke();
+    }
+    // observation deck
+    g.fillStyle = "rgba(243,235,216,.9)";
+    g.beginPath(); g.ellipse(0, -140, 25, 7, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(57,87,79,.7)";
+    g.lineWidth = 0.8;
+    g.stroke();
+    g.beginPath(); g.ellipse(0, -97, 17, 5, 0, 0, Math.PI * 2); g.stroke();
+    // mast
+    g.strokeStyle = "#41645c";
+    g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(0, -212); g.lineTo(0, -248); g.stroke();
+    g.fillStyle = "#b34c38";
+    g.beginPath(); g.arc(0, -249, 2.4, 0, Math.PI * 2); g.fill();
+    // warm glow at top
+    const glow = g.createRadialGradient(0, -240, 1, 0, -240, 26);
+    glow.addColorStop(0, "rgba(229,180,100,.35)");
+    glow.addColorStop(1, "rgba(229,180,100,0)");
+    g.fillStyle = glow;
+    g.beginPath(); g.arc(0, -240, 26, 0, Math.PI * 2); g.fill();
+    g.restore();
+    iconLabel(g, "广州塔", x + 1, y + 34, 12);
+  }
+
+  function drawExpo(g, x, y) {
+    shadowEllipse(g, x, y, 140, 23, 0.12);
+    g.save();
+    g.translate(x, y);
+    // three sail-like halls
+    for (let i = 0; i < 4; i++) {
+      const bx = -126 + i * 66;
+      g.fillStyle = "rgba(224,222,208,.94)";
+      g.beginPath();
+      g.moveTo(bx, 0);
+      g.quadraticCurveTo(bx + 7, -41, bx + 31, -24);
+      g.quadraticCurveTo(bx + 55, -8, bx + 58, 0);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = "rgba(93,111,101,.4)";
+      g.lineWidth = 0.8;
+      g.stroke();
+      g.strokeStyle = "rgba(116,142,139,.5)";
+      g.lineWidth = 0.9;
+      g.beginPath();
+      g.moveTo(bx + 4, -3);
+      g.quadraticCurveTo(bx + 15, -30, bx + 29, -21);
+      g.stroke();
+      g.fillStyle = "rgba(79,120,121,.55)";
+      g.fillRect(bx + 4, -3, 47, 3);
+    }
+    // flag row
+    for (let i = 0; i < 10; i++) {
+      g.fillStyle = ["#b5543f", "#d1a54d", "#5f8778", "#6d8496"][i % 4];
+      g.fillRect(x - 137 + i * 31, y + 7, 5, 3);
+      g.strokeStyle = "rgba(92,83,62,.4)";
+      g.lineWidth = 0.5;
+      g.beginPath(); g.moveTo(x - 136 + i * 31, y + 7); g.lineTo(x - 136 + i * 31, y + 13); g.stroke();
+    }
+    g.restore();
+    iconLabel(g, "琶洲 · 广交会展馆", x, y + 53, 11);
+  }
+
+  function drawGate(g, x, y) {
+    shadowEllipse(g, x, y, 43, 10, 0.14);
+    g.fillStyle = "#e5d9c0";
+    g.fillRect(x - 31, y - 20, 5, 24);
+    g.fillRect(x + 26, y - 20, 5, 24);
+    g.fillStyle = "#5f7d68";
+    g.beginPath();
+    g.moveTo(x - 48, y - 21);
+    g.quadraticCurveTo(x, y - 36, x + 48, y - 21);
+    g.quadraticCurveTo(x, y - 28, x - 48, y - 21);
+    g.fill();
+    g.strokeStyle = "rgba(52,75,56,.55)";
+    g.lineWidth = 0.7;
+    g.stroke();
+    g.fillStyle = "#9c4b3a";
+    g.fillRect(x - 19, y - 22, 38, 8);
+    g.font = '500 6px "Songti SC","SimSun",serif';
+    g.fillStyle = "#f3e6cc";
+    g.textAlign = "center";
+    g.fillText("中山大学", x, y - 16);
+    drawTree(g, x - 55, y + 3, 10, mulberry32(72));
+    drawTree(g, x + 53, y + 4, 11, mulberry32(73));
+    iconLabel(g, "中山大学", x, y + 44, 11);
+  }
+
+  function drawMountainIcon(g, x, y) {
+    // a small pavilion near the peak
+    const px = x - 5;
+    const py = y + 2;
+    g.fillStyle = "#d8c9ac";
+    g.fillRect(px - 4, py - 12, 8, 10);
+    g.fillStyle = "#536e59";
+    g.beginPath();
+    g.moveTo(px - 14, py - 12);
+    g.quadraticCurveTo(px, py - 22, px + 14, py - 12);
+    g.quadraticCurveTo(px, py - 16, px - 14, py - 12);
+    g.fill();
+    g.strokeStyle = "rgba(55,77,58,.45)";
+    g.lineWidth = 0.6;
+    g.stroke();
+    g.strokeStyle = "rgba(245,238,222,.3)";
+    g.lineWidth = 3;
+    g.beginPath(); g.moveTo(x - 90, y + 50); g.bezierCurveTo(x - 50, y + 38, x - 20, y + 58, x + 20, y + 43); g.stroke();
+  }
+
+  // ---------------------------------------------------------
+  // Labels / furniture
+  // ---------------------------------------------------------
+  function drawLabels(g) {
+    // district names as pale watermarks
+    D.DISTRICTS.forEach(d => {
+      g.save();
+      g.translate(d.x, d.y);
+      g.rotate(-0.04);
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.font = `400 ${d.size}px "STKaiti","KaiTi","Songti SC",serif`;
+      g.fillStyle = "rgba(54,80,60,.105)";
+      const chars = d.name.split("");
+      const step = d.size * 1.25;
+      chars.forEach((ch, i) => {
+        g.fillText(ch, (i - (chars.length - 1) / 2) * step, 0);
+      });
+      g.font = '500 8px "Helvetica Neue",sans-serif';
+      g.fillStyle = "rgba(54,80,60,.09)";
+      g.fillText(d.id.toUpperCase() + " DISTRICT", 0, d.size * 0.7);
+      g.restore();
+    });
+
+    // small neighbourhood names; the map should feel lived in, not empty
+    const neighbourhoods = [
+      ["海珠广场", 1080, 1374, -0.8], ["江南西", 1085, 1568, 0], ["客村", 1490, 1404, 0],
+      ["赤岗", 1815, 1520, 0], ["员村", 2380, 1090, 0], ["淘金", 1480, 742, -0.7],
+      ["东山口", 1372, 816, 0], ["沙园", 845, 1640, 0], ["宝岗大道", 1175, 1670, 0],
+      ["五山", 2010, 500, 0], ["广州东站", 2390, 430, 0], ["荔枝湾", 625, 930, 0.65],
+      ["海心沙", 2020, 1126, 0], ["一德路", 960, 1010, 0], ["文明路", 1115, 1000, 0],
+      ["太古仓", 940, 1398, 0], ["中大北门", 1350, 1408, 0], ["广州塔西", 1735, 1438, 0]
+    ];
+    g.save();
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = '500 7px "PingFang SC","Microsoft YaHei",sans-serif';
+    neighbourhoods.forEach(n => {
+      const x = n[1], y = n[2];
+      g.strokeStyle = "rgba(247,241,228,.8)";
+      g.lineWidth = 2.7;
+      g.strokeText(n[0], x, y);
+      g.fillStyle = "rgba(91,101,80,.55)";
+      g.fillText(n[0], x, y);
+      g.fillStyle = "rgba(159,74,56,.42)";
+      g.beginPath();
+      g.arc(x - g.measureText(n[0]).width / 2 - 4, y, 1.2, 0, Math.PI * 2);
+      g.fill();
+    });
+    g.restore();
+
+    // landmark labels
+    D.LANDMARKS.forEach(lm => {
+      if (!lm.name) return;
+      if (lm.draw === "village" || lm.draw === "plaza" || lm.draw === "tower" || lm.draw === "expo" || lm.draw === "gate" || lm.draw === "mountain" || lm.draw === "arch" || lm.draw === "ancestral" || lm.draw === "fiveRams" || lm.draw === "hall" || lm.draw === "arcade" || lm.draw === "shamian" || lm.draw === "cbd" || lm.draw === "stadium" || lm.draw === "station") return;
+      iconLabel(g, lm.name, lm.x, lm.y + (lm.labelY || 30), 10);
+    });
+
+    // small hand-written notes
+    g.save();
+    g.font = '400 12px "STKaiti","KaiTi",serif';
+    g.fillStyle = "rgba(113,94,65,.42)";
+    g.translate(3060, 1830);
+    g.rotate(Math.PI / 2);
+    g.fillText("珠水云山 · 得闲饮茶", 0, 0);
+    g.restore();
+
+    // river caption along bank
+    g.save();
+    g.font = '400 9px "Songti SC","SimSun",serif';
+    g.fillStyle = "rgba(89,94,73,.48)";
+    g.fillText("白鹅潭", 300, riverTop(300) - 15);
+    g.fillText("海心沙", 1940, riverTop(1940) - 15);
+    g.fillText("琶洲", 2670, riverTop(2670) - 15);
+    g.restore();
+  }
+
+  function drawMapFurniture(g) {
+    // cartouche, tucked into the south-east corner of the sheet
+    g.save();
+    g.translate(2600, 1880);
+    rr(g, 78, 78, 242, 104, 2);
+    g.fillStyle = "rgba(244,237,223,.72)";
+    g.fill();
+    g.strokeStyle = "rgba(57,76,60,.3)";
+    g.lineWidth = 1;
+    g.stroke();
+    rr(g, 84, 84, 230, 92, 1);
+    g.strokeStyle = "rgba(57,76,60,.14)";
+    g.stroke();
+    g.fillStyle = "rgba(43,64,49,.78)";
+    g.font = '500 23px "STKaiti","KaiTi","Songti SC",serif';
+    g.fillText("羊城内外", 102, 120);
+    g.font = '400 9px "Songti SC","SimSun",serif';
+    g.fillStyle = "rgba(55,76,59,.48)";
+    g.fillText("广 州 · 行 旅 图", 104, 141);
+    g.font = '400 7px "Helvetica Neue",sans-serif';
+    g.fillStyle = "rgba(55,76,59,.33)";
+    g.fillText("A WALKER'S MAP OF CANTON  ·  N 23°06′", 104, 159);
+    g.fillStyle = RED;
+    g.globalAlpha = 0.85;
+    g.fillRect(274, 103, 27, 50);
+    g.fillStyle = "#f5ead3";
+    g.font = '400 18px "STKaiti","KaiTi",serif';
+    g.fillText("穗", 280, 136);
+    g.restore();
+
+    // scale bar
+    g.save();
+    g.translate(90, 201);
+    g.strokeStyle = "rgba(57,76,59,.45)";
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(80, 0); g.stroke();
+    for (let i = 0; i < 5; i++) {
+      g.beginPath(); g.moveTo(i * 20, -3); g.lineTo(i * 20, 3); g.stroke();
+    }
+    g.font = '400 7px "Helvetica Neue",sans-serif';
+    g.fillStyle = "rgba(57,76,59,.4)";
+    // 80 world units are 40 metres at the game's 2-units-per-metre scale.
+    g.fillText("0              40 M", 0, 14);
+    g.restore();
+
+    // compass rose
+    g.save();
+    g.translate(2985, 350);
+    g.globalAlpha = 0.32;
+    g.strokeStyle = "#314c3d";
+    g.fillStyle = "#314c3d";
+    g.lineWidth = 0.8;
+    g.beginPath(); g.arc(0, 0, 51, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(0, 0, 38, 0, Math.PI * 2); g.stroke();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const r = i % 4 === 0 ? 34 : i % 2 === 0 ? 16 : 8;
+      g.beginPath();
+      g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      g.lineTo(Math.cos(a + 0.18) * 11, Math.sin(a + 0.18) * 11);
+      g.lineTo(Math.cos(a) * 18, Math.sin(a) * 18);
+      g.closePath();
+      g.fill();
+    }
+    g.font = '500 16px "Songti SC","SimSun",serif';
+    g.textAlign = "center";
+    g.fillText("北", 0, -61);
+    g.font = '500 8px "Helvetica Neue",sans-serif';
+    g.fillText("N", 0, 37);
+    g.restore();
+
+    // thin double border
+    g.save();
+    g.strokeStyle = "rgba(63,81,62,.16)";
+    g.lineWidth = 1;
+    g.strokeRect(12, 12, W - 24, H - 24);
+    g.strokeStyle = "rgba(63,81,62,.07)";
+    g.strokeRect(20, 20, W - 40, H - 40);
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // Ambient city life
+  // ---------------------------------------------------------
+  function buildAmbient() {
+    const rnd = mulberry32(66501);
+    const cars = [];
+    const roadPaths = D.ROADS.filter(r => r.major).map(r => ({ ...r, path: measureRoadPath(r.pts) }));
+    for (let i = 0; i < 15; i++) {
+      const r = roadPaths[Math.floor(rnd() * roadPaths.length)];
+      const type = rnd() < 0.56 ? "car" : rnd() < 0.75 ? "taxi" : "bus";
+      cars.push({
+        road: r,
+        p: rnd(),
+        speed: (type === "bus" ? 24 : 37) + rnd() * 30,
+        dir: rnd() < 0.5 ? 1 : -1,
+        type,
+        color: ["#b04f3c", "#78918d", "#c3a35e", "#d0c6b0", "#607a72"][Math.floor(rnd() * 5)],
+        wobble: rnd() * Math.PI * 2
+      });
+    }
+    const people = [];
+    const seeds = [
+      [1135, 820], [1590, 715], [1975, 890], [1000, 550], [690, 1080],
+      [840, 940], [1730, 990], [2450, 1450], [560, 560], [1210, 900],
+      [650, 320], [2100, 700], [1430, 1560], [2250, 780], [2650, 1510]
+    ];
+    for (let i = 0; i < 58; i++) {
+      const s = seeds[Math.floor(rnd() * seeds.length)];
+      const x = clamp(s[0] + (rnd() - 0.5) * 300, 40, W - 40);
+      const y = clamp(s[1] + (rnd() - 0.5) * 210, 350, H - 50);
+      if (isWater(x, y)) continue;
+      people.push({
+        x, y,
+        color: ["#4d5c4e", "#7c5948", "#5a6570", "#8a6e4d", "#4f6f62"][Math.floor(rnd() * 5)],
+        phase: rnd() * Math.PI * 2,
+        speed: 1.5 + rnd() * 3,
+        amp: 1.5 + rnd() * 5
+      });
+    }
+    const boats = [];
+    for (let i = 0; i < 4; i++) {
+      boats.push({
+        x: 160 + i * 760 + rnd() * 220,
+        speed: 6 + rnd() * 9,
+        offset: (rnd() - 0.5) * 50,
+        kind: i === 2 ? "cruise" : "ferry",
+        dir: rnd() < 0.5 ? 1 : -1
+      });
+    }
+    const birds = [];
+    for (let i = 0; i < 9; i++) {
+      birds.push({
+        x: 400 + rnd() * 2400,
+        y: 180 + rnd() * 900,
+        phase: rnd() * 100,
+        speed: 3 + rnd() * 5,
+        scale: 0.7 + rnd() * 0.7
+      });
+    }
+    ambient = { cars, people, boats, birds, time: 0 };
+  }
+
+  function updateAmbient(dt) {
+    if (!ambient) return;
+    ambient.time += dt;
+    const cars = ambient.cars;
+    cars.forEach(c => {
+      c.p += (c.speed * c.dir * dt) / c.road.path.total;
+      if (c.p > 1) c.p -= 1;
+      if (c.p < 0) c.p += 1;
+    });
+    const boats = ambient.boats;
+    boats.forEach(b => {
+      b.x += b.speed * b.dir * dt;
+      if (b.x > W + 80) b.x = -80;
+      if (b.x < -80) b.x = W + 80;
+    });
+    const birds = ambient.birds;
+    birds.forEach(b => {
+      b.x += b.speed * dt;
+      if (b.x > W + 30) b.x = -30;
+    });
+  }
+
+  function drawAmbient(g, timeInfo, night) {
+    if (!ambient) return;
+    const t = ambient.time;
+    // boats (under road bridges visually, but above river)
+    ambient.boats.forEach(b => {
+      const y = riverTop(b.x) + 58 + b.offset;
+      if (BRIDGES.some(br => Math.abs(b.x - br.x) < br.w / 2 + 24)) return;
+      g.save();
+      g.translate(b.x, y);
+      g.scale(b.dir, 1);
+      const w = b.kind === "cruise" ? 36 : 20;
+      const h = b.kind === "cruise" ? 10 : 6;
+      g.fillStyle = "rgba(39,73,72,.18)";
+      g.beginPath(); g.ellipse(0, 5, w * 0.9, 4, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = b.kind === "cruise" ? "#e6dcc4" : "#ddd2b9";
+      g.beginPath();
+      g.moveTo(-w, 0); g.lineTo(w * 0.72, 0); g.lineTo(w * 0.9, -h * 0.5); g.lineTo(-w * 0.75, -h * 0.45); g.closePath();
+      g.fill();
+      g.strokeStyle = "rgba(72,92,81,.55)";
+      g.lineWidth = 0.6;
+      g.stroke();
+      g.fillStyle = b.kind === "cruise" ? "#b64f3b" : "#6d8d83";
+      g.fillRect(-w * 0.25, -h * 1.55, w * 0.42, h * 0.95);
+      g.fillStyle = "rgba(87,119,109,.65)";
+      g.fillRect(-w * 0.18, -h * 1.35, w * 0.15, h * 0.32);
+      g.strokeStyle = "rgba(238,235,213,.48)";
+      g.lineWidth = 0.7;
+      g.beginPath(); g.moveTo(-w, 2); g.lineTo(-w - 16, 5); g.stroke();
+      if (night) {
+        g.fillStyle = "rgba(244,201,119,.9)";
+        g.beginPath(); g.arc(w * 0.3, -h * 1.2, 1.5, 0, Math.PI * 2); g.fill();
+      }
+      g.restore();
+    });
+
+    // pedestrians
+    const people = ambient.people;
+    const n = night ? Math.floor(people.length * 0.4) : people.length;
+    for (let i = 0; i < n; i++) {
+      const p = people[i];
+      const bob = Math.sin(t * p.speed + p.phase) * 0.6;
+      const sway = Math.cos(t * 0.7 + p.phase) * p.amp;
+      const x = p.x + sway;
+      const y = p.y + bob;
+      if (isWater(x, y)) continue;
+      g.save();
+      g.translate(x, y);
+      g.scale(AMBIENT_PERSON_SCALE, AMBIENT_PERSON_SCALE);
+      g.globalAlpha = night ? 0.38 : 0.62;
+      g.fillStyle = "rgba(53,69,54,.2)";
+      g.beginPath(); g.ellipse(1.6, 2.2, 3.2, 1.4, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = p.color;
+      g.lineWidth = 1.25;
+      g.lineCap = "round";
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -4.8); g.stroke();
+      g.beginPath(); g.moveTo(0, -4.2); g.lineTo(-2, -0.5); g.moveTo(0, -4.2); g.lineTo(2, -0.2); g.stroke();
+      g.fillStyle = "#c4ae91";
+      g.beginPath(); g.arc(0, -6.2, 1.35, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+
+    // cars
+    ambient.cars.forEach(c => {
+      const p = pointAlong(c.road.path, c.p);
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(p.angle + (c.dir < 0 ? Math.PI : 0));
+      const len = c.type === "bus" ? 21 : 11;
+      const wid = c.type === "bus" ? 8 : 6;
+      g.globalAlpha = night ? 0.8 : 0.88;
+      g.fillStyle = "rgba(53,65,50,.16)";
+      rr(g, -len / 2 + 2, -wid / 2 + 2.5, len, wid, 2);
+      g.fill();
+      g.fillStyle = c.type === "taxi" ? "#b6944d" : c.type === "bus" ? "#557c68" : c.color;
+      rr(g, -len / 2, -wid / 2, len, wid, 2);
+      g.fill();
+      g.strokeStyle = "rgba(72,70,52,.4)";
+      g.lineWidth = 0.5;
+      g.stroke();
+      g.fillStyle = "rgba(244,237,219,.65)";
+      g.fillRect(len * 0.2, -wid * 0.3, len * 0.22, wid * 0.6);
+      if (c.type === "taxi") {
+        g.fillStyle = "rgba(247,241,227,.8)";
+        g.fillRect(-len * 0.04, -wid / 2 + 0.5, len * 0.32, 1.2);
+      }
+      if (night) {
+        g.fillStyle = "rgba(248,214,145,.9)";
+        g.beginPath(); g.arc(len / 2 - 1, -wid * 0.24, 1.2, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(len / 2 - 1, wid * 0.24, 1.2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "rgba(240,219,157,.15)";
+        g.beginPath();
+        g.moveTo(len / 2, -wid / 2); g.lineTo(len / 2 + 25, -wid * 1.8); g.lineTo(len / 2 + 25, wid * 1.8); g.lineTo(len / 2, wid / 2);
+        g.closePath(); g.fill();
+      }
+      g.restore();
+    });
+
+    // birds
+    g.save();
+    g.strokeStyle = "rgba(60,82,67,.42)";
+    g.lineWidth = 0.8;
+    ambient.birds.forEach(b => {
+      const x = b.x;
+      const y = b.y + Math.sin(t * 0.6 + b.phase) * 9;
+      const flap = Math.sin(t * 3 + b.phase) * 1.4;
+      g.beginPath();
+      g.moveTo(x - 4 * b.scale, y + flap);
+      g.quadraticCurveTo(x - 2 * b.scale, y - 1.8 * b.scale, x, y);
+      g.quadraticCurveTo(x + 2 * b.scale, y - 1.8 * b.scale, x + 4 * b.scale, y + flap);
+      g.stroke();
+    });
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // Dynamic glows after dusk
+  // ---------------------------------------------------------
+  function buildNightLights() {
+    const rnd = mulberry32(48011);
+    nightPoints = [];
+    const regions = [
+      [0, 400, 1450, 710], [1440, 350, 1180, 720], [2600, 280, 600, 800],
+      [300, 1340, 950, 760], [1200, 1335, 1050, 790], [2180, 1320, 960, 800]
+    ];
+    for (let i = 0; i < 1100; i++) {
+      const r = regions[Math.floor(rnd() * regions.length)];
+      const x = r[0] + rnd() * r[2];
+      const y = r[1] + rnd() * r[3];
+      if (isWater(x, y)) continue;
+      nightPoints.push({
+        x, y,
+        size: 1.3 + rnd() * 2.6,
+        bright: 0.42 + rnd() * 0.58,
+        tall: rnd() < 0.28,
+        warm: rnd() < 0.18
+      });
+    }
+    // warm street lights along the main roads
+    D.ROADS.filter(r => r.major).forEach(road => {
+      const path = measureRoadPath(road.pts);
+      const count = Math.max(3, Math.floor(path.total / 78));
+      for (let i = 0; i < count; i++) {
+        const pt = pointAlong(path, i / count);
+        if (isWater(pt.x, pt.y)) continue;
+        nightPoints.push({ x: pt.x, y: pt.y, size: 1.2, bright: 0.55, lamp: true, tall: false, warm: true });
+      }
+    });
+    // windows on the riverfront landmark islands, a handful of brighter points
+    [[2030, 1220], [1980, 1224], [2070, 1232], [710, 1080], [1830, 1360]].forEach(p => {
+      nightPoints.push({ x: p[0], y: p[1], size: 1.7, bright: 1, lamp: false, tall: false, warm: true });
+    });
+  }
+
+  function drawNightGlow(g, camera, zoom, viewW, viewH, nightAmount) {
+    if (nightAmount <= 0.03) return;
+    const glowPoints = [
+      [390, 548, 95, "rgba(245,204,133,1)"],
+      [690, 800, 75, "rgba(237,190,124,1)"],
+      [810, 961, 90, "rgba(245,195,113,1)"],
+      [1188, 883, 80, "rgba(245,204,135,1)"],
+      [2035, 800, 140, "rgba(174,216,208,1)"],
+      [1835, 1240, 110, "rgba(245,185,108,1)"],
+      [2570, 1480, 120, "rgba(220,214,173,1)"],
+      [1608, 684, 105, "rgba(242,181,112,1)"],
+      [1960, 878, 95, "rgba(209,225,207,1)"],
+      [1160, 1228, 60, "rgba(238,192,123,1)"]
+    ];
+    g.save();
+    g.globalCompositeOperation = "screen";
+    glowPoints.forEach(p => {
+      const sx = (p[0] - camera.x) * zoom + viewW / 2;
+      const sy = (p[1] - camera.y) * zoom + viewH / 2;
+      if (sx < -180 || sy < -180 || sx > viewW + 180 || sy > viewH + 180) return;
+      const r = p[2] * zoom * (0.55 + nightAmount * 0.55);
+      const grad = g.createRadialGradient(sx, sy, 1, sx, sy, r);
+      grad.addColorStop(0, p[3].replace("1)", `${0.14 * nightAmount})`));
+      grad.addColorStop(0.42, p[3].replace("1)", `${0.045 * nightAmount})`));
+      grad.addColorStop(1, p[3].replace("1)", "0)"));
+      g.fillStyle = grad;
+      g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill();
+    });
+    // thousands of little windows become a field of city lights
+    nightPoints.forEach((p, index) => {
+      const sx = (p.x - camera.x) * zoom + viewW / 2;
+      const sy = (p.y - camera.y) * zoom + viewH / 2;
+      if (sx < -12 || sy < -12 || sx > viewW + 12 || sy > viewH + 12) return;
+      const alpha = Math.min(0.95, (p.lamp ? 0.8 : p.tall ? 0.72 : 0.52) * p.bright * nightAmount);
+      g.fillStyle = p.warm ? `rgba(255,201,112,${alpha})` : `rgba(233,233,192,${alpha * 0.9})`;
+      if (p.tall && !p.lamp) {
+        g.fillRect(sx, sy, p.size * 1.3, p.size * 3);
+      } else {
+        g.fillRect(sx, sy, p.size * 1.25, p.size);
+      }
+      if (p.lamp || p.bright > 0.55) {
+        const r = (p.lamp ? 18 : 8) * Math.max(0.75, Math.min(1.2, zoom));
+        if (p.lamp || (index + Math.floor(p.x)) % 3 === 0) {
+          const halo = g.createRadialGradient(sx, sy, 0.5, sx, sy, r);
+          halo.addColorStop(0, `rgba(250,194,111,${0.22 * nightAmount})`);
+          halo.addColorStop(0.5, `rgba(238,177,97,${0.06 * nightAmount})`);
+          halo.addColorStop(1, "rgba(238,177,97,0)");
+          g.fillStyle = halo;
+          g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill();
+        }
+      }
+    });
+    g.restore();
+  }
+
+  // ---------------------------------------------------------
+  // Mini map
+  // ---------------------------------------------------------
+  function buildMinimap() {
+    minimapBase = document.createElement("canvas");
+    minimapBase.width = 440;
+    minimapBase.height = 300;
+    const g = minimapBase.getContext("2d");
+    const sx = 440 / W;
+    const sy = 300 / H;
+    g.fillStyle = "#e8dfcb";
+    g.fillRect(0, 0, 440, 300);
+
+    // green
+    D.PARKS.forEach(p => {
+      if (p.id === "ersha") return;
+      g.fillStyle = p.type === "mountain" ? "#91a484" : "#9cae91";
+      g.beginPath();
+      g.ellipse(p.x * sx, p.y * sy, p.rx * sx, p.ry * sy, 0, 0, Math.PI * 2);
+      g.fill();
+    });
+
+    // urban texture: tiny roof flecks, enough to read as a dense city
+    const urbanRnd = mulberry32(99);
+    for (let i = 0; i < 680; i++) {
+      const wx = 20 + urbanRnd() * (W - 40);
+      const wy = 300 + urbanRnd() * (H - 340);
+      if (isWater(wx, wy)) continue;
+      if (wy > 1000 && wy < 1360) continue;
+      const px = wx * sx;
+      const py = wy * sy;
+      g.fillStyle = `rgba(${113 + Math.floor(urbanRnd() * 24)},${102 + Math.floor(urbanRnd() * 22)},${82 + Math.floor(urbanRnd() * 18)},${0.11 + urbanRnd() * 0.09})`;
+      g.fillRect(px, py, 1.1 + urbanRnd() * 1.4, 0.8 + urbanRnd() * 1);
+    }
+
+    // river
+    g.beginPath();
+    for (let x = 0; x <= W; x += 40) {
+      const px = x * sx;
+      const py = riverTop(x) * sy;
+      if (x === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    for (let x = W; x >= 0; x -= 40) {
+      g.lineTo(x * sx, riverBottom(x) * sy);
+    }
+    g.closePath();
+    g.strokeStyle = "rgba(61,86,76,.36)";
+    g.lineWidth = 2.3;
+    g.stroke();
+    g.fillStyle = "#7fa9a5";
+    g.fill();
+    g.strokeStyle = "rgba(61,86,76,.42)";
+    g.lineWidth = 0.8;
+    g.stroke();
+
+    // roads, with a light edge so the network reads at thumbnail size
+    D.ROADS.forEach(r => {
+      g.beginPath();
+      r.pts.forEach((pt, i) => {
+        if (i === 0) g.moveTo(pt[0] * sx, pt[1] * sy);
+        else g.lineTo(pt[0] * sx, pt[1] * sy);
+      });
+      g.strokeStyle = "rgba(113,100,78,.18)";
+      g.lineWidth = r.major ? 2.4 : 1.2;
+      g.stroke();
+      g.strokeStyle = r.major ? "rgba(251,246,233,.96)" : "rgba(246,239,225,.77)";
+      g.lineWidth = r.major ? 1.5 : 0.7;
+      g.stroke();
+    });
+
+    // bridges
+    BRIDGES.forEach(b => {
+      g.strokeStyle = "rgba(242,233,214,.95)";
+      g.lineWidth = 2.3;
+      g.beginPath();
+      g.moveTo(b.x * sx, (riverTop(b.x) - 8) * sy);
+      g.lineTo(b.x * sx, (riverBottom(b.x) + 8) * sy);
+      g.stroke();
+      g.strokeStyle = "rgba(96,82,60,.3)";
+      g.lineWidth = 0.6;
+      g.beginPath();
+      g.moveTo(b.x * sx, (riverTop(b.x) - 8) * sy);
+      g.lineTo(b.x * sx, (riverBottom(b.x) + 8) * sy);
+      g.stroke();
+    });
+
+    // transit lines at thumbnail scale
+    if (D.TRANSIT_LINES && D.TRANSIT_STOPS) {
+      const smap = {};
+      D.TRANSIT_STOPS.forEach(s => { smap[s.id] = s; });
+      D.TRANSIT_LINES.forEach(tl => {
+        const pts = tl.stops.map(id => smap[id]).filter(Boolean);
+        if (pts.length < 2) return;
+        g.beginPath();
+        pts.forEach((p, i) => {
+          if (i === 0) g.moveTo(p.x * sx, p.y * sy);
+          else g.lineTo(p.x * sx, p.y * sy);
+        });
+        g.strokeStyle = tl.color;
+        g.globalAlpha = tl.mode === "metro" ? 0.66 : 0.34;
+        g.lineWidth = tl.mode === "metro" ? 0.9 : 0.55;
+        g.setLineDash(tl.mode === "metro" ? [] : [2, 2]);
+        g.stroke();
+        g.setLineDash([]);
+        g.globalAlpha = 1;
+      });
+      D.TRANSIT_STOPS.forEach(s => {
+        g.fillStyle = "rgba(247,241,229,.95)";
+        g.strokeStyle = s.modes.includes("metro") ? "#426c70" : "#8b7445";
+        g.lineWidth = 0.7;
+        g.beginPath();
+        g.arc(s.x * sx, s.y * sy, 1.6, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      });
+    }
+
+    // district names
+    g.font = '500 9px "Songti SC","SimSun",serif';
+    g.fillStyle = "rgba(52,74,56,.33)";
+    g.textAlign = "center";
+    D.DISTRICTS.forEach(d => {
+      if (d.id === "baiyun") return;
+      g.fillText(d.name, d.x * sx, d.y * sy);
+    });
+    g.font = '400 6px "Songti SC","SimSun",serif';
+    g.fillStyle = "rgba(70,92,72,.36)";
+    g.fillText("珠 江", 176, riverTop(1600) * sy + 20);
+
+    // paper texture dots
+    const rnd = mulberry32(14);
+    g.fillStyle = "rgba(80,68,45,.08)";
+    for (let i = 0; i < 440; i++) g.fillRect(rnd() * 440, rnd() * 300, 0.7, 0.7);
+
+    // tint edge
+    const edge = g.createLinearGradient(0, 0, 440, 300);
+    edge.addColorStop(0, "rgba(255,250,238,.15)");
+    edge.addColorStop(0.6, "rgba(255,255,255,0)");
+    edge.addColorStop(1, "rgba(77,67,45,.09)");
+    g.fillStyle = edge;
+    g.fillRect(0, 0, 440, 300);
+  }
+
+  function nextDeliveryIndexForMinimap(ad) {
+    if (!ad) return -1;
+    let idx = ad.stops.findIndex(s => !s.done && !s.returnToStation);
+    if (idx < 0) idx = ad.stops.findIndex(s => !s.done);
+    return idx;
+  }
+
+  function drawMinimap(canvas, state, player, camera, zoom, questTarget, viewYaw) {
+    if (!minimapBase) return;
+    const g = canvas.getContext("2d");
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(minimapBase, 0, 0);
+    const sx = canvas.width / W;
+    const sy = canvas.height / H;
+
+    // discovered landmarks
+    D.DISCOVERIES.forEach(d => {
+      if (!state.discovered[d.id]) return;
+      g.fillStyle = "rgba(174,73,52,.72)";
+      g.beginPath(); g.arc(d.x * sx, d.y * sy, d.id === "d_tower" ? 2.2 : 1.5, 0, Math.PI * 2); g.fill();
+    });
+
+    // known jobs
+    D.POIS.forEach(p => {
+      if (p.kind !== "job") return;
+      if (!state.knownJobs[p.jobId]) return;
+      g.fillStyle = "rgba(152,116,52,.9)";
+      g.beginPath(); g.arc(p.x * sx, p.y * sy, 1.8, 0, Math.PI * 2); g.fill();
+    });
+    // essential services
+    D.POIS.forEach(p => {
+      if (!["home", "shop", "board", "charity"].includes(p.kind)) return;
+      if (p.requiresFlag && !state.flags[p.requiresFlag]) return;
+      g.fillStyle = "rgba(66,91,73,.5)";
+      g.beginPath(); g.arc(p.x * sx, p.y * sy, 1.2, 0, Math.PI * 2); g.fill();
+    });
+
+    // viewport
+    if (camera && zoom) {
+      const vw = (window.innerWidth / zoom) * sx;
+      const vh = (window.innerHeight / zoom) * sy;
+      g.strokeStyle = "rgba(250,243,227,.8)";
+      g.lineWidth = 1;
+      g.strokeRect(camera.x * sx - vw / 2, camera.y * sy - vh / 2, vw, vh);
+    }
+
+    // active delivery stops
+    if (state.activeDelivery) {
+      const ad = state.activeDelivery;
+      ad.stops.forEach((stop, i) => {
+        if (stop.done) return;
+        if (stop.returnToStation && ad.deliveries < 3) return;
+        const isNext = nextDeliveryIndexForMinimap(ad) === i;
+        g.strokeStyle = isNext ? "rgba(176,69,49,.96)" : "rgba(176,69,49,.52)";
+        g.fillStyle = "rgba(248,240,226,.9)";
+        g.lineWidth = isNext ? 1.4 : 0.8;
+        g.beginPath();
+        g.arc(stop.x * sx, stop.y * sy, isNext ? 3.2 : 2.1, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      });
+    }
+
+    // quest target
+    if (questTarget) {
+      const pulse = 2.6 + Math.sin(performance.now() / 330) * 0.7;
+      g.strokeStyle = "rgba(177,72,52,.85)";
+      g.lineWidth = 1;
+      g.beginPath(); g.arc(questTarget.x * sx, questTarget.y * sy, pulse + 3.2, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = "#b14835";
+      g.beginPath(); g.arc(questTarget.x * sx, questTarget.y * sy, pulse, 0, Math.PI * 2); g.fill();
+    }
+
+    // player
+    if (player) {
+      // first-person view cone (optional; only when viewYaw is supplied)
+      if (typeof viewYaw === "number") {
+        const px = player.x * sx;
+        const py = player.y * sy;
+        const coneR = 30;
+        const half = 0.72;
+        g.save();
+        g.fillStyle = "rgba(250,244,228,.22)";
+        g.strokeStyle = "rgba(250,244,228,.35)";
+        g.lineWidth = 0.8;
+        g.beginPath();
+        g.moveTo(px, py);
+        for (let a = -half; a <= half + 0.001; a += half / 6) {
+          const ang = viewYaw + a;
+          g.lineTo(px + Math.sin(ang) * coneR, py - Math.cos(ang) * coneR);
+        }
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.restore();
+      }
+      g.save();
+      g.translate(player.x * sx, player.y * sy);
+      g.rotate((player.facing || 0) + Math.PI / 2);
+      g.fillStyle = "#1f3a2e";
+      g.strokeStyle = "rgba(249,242,226,.9)";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(0, -5); g.lineTo(3.4, 4.3); g.lineTo(0, 2.4); g.lineTo(-3.4, 4.3);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.restore();
+    }
+  }
+
+  // ---------------------------------------------------------
+  // Large map for the journal
+  // ---------------------------------------------------------
+  // view: { scale, ox, oy }（可选）。缺省为整图适配视口。
+  // 放大时只截取视口对应的底图区域绘制，避免整张重绘卡顿。
+  function drawJournalMapBase(canvas, view) {
+    const g = canvas.getContext("2d");
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(240, rect.width);
+    const ch = Math.max(200, rect.height);
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cw, ch);
+    g.fillStyle = "#d8cfba";
+    g.fillRect(0, 0, cw, ch);
+    if (!baseCanvas) return null;
+    const fitScale = Math.min(cw / W, ch / H);
+    const scale = view && view.scale ? view.scale : fitScale;
+    const ox = view && typeof view.ox === "number" ? view.ox : (cw - W * scale) / 2;
+    const oy = view && typeof view.oy === "number" ? view.oy : (ch - H * scale) / 2;
+    const bs = baseCanvas.width / W;
+    // 视口对应的世界区域
+    const wx0 = Math.max(0, -ox / scale);
+    const wy0 = Math.max(0, -oy / scale);
+    const wx1 = Math.min(W, (cw - ox) / scale);
+    const wy1 = Math.min(H, (ch - oy) / scale);
+    if (wx1 > wx0 && wy1 > wy0) {
+      g.save();
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(
+        baseCanvas,
+        wx0 * bs, wy0 * bs, (wx1 - wx0) * bs, (wy1 - wy0) * bs,
+        ox + wx0 * scale, oy + wy0 * scale, (wx1 - wx0) * scale, (wy1 - wy0) * scale
+      );
+      g.restore();
+    }
+    g.strokeStyle = "rgba(51,66,51,.4)";
+    g.strokeRect(ox + 0.5, oy + 0.5, W * scale - 1, H * scale - 1);
+    jmTransform = { x: ox, y: oy, scale, cw, ch };
+    return jmTransform;
+  }
+
+  function journalCanvasToWorld(canvas, clientX, clientY) {
+    if (!jmTransform) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const wx = (x - jmTransform.x) / jmTransform.scale;
+    const wy = (y - jmTransform.y) / jmTransform.scale;
+    if (wx < 0 || wy < 0 || wx > W || wy > H) return null;
+    return { x: wx, y: wy };
+  }
+
+  // ---------------------------------------------------------
+  // Main render
+  // ---------------------------------------------------------
+  function drawWorld(g, cam, zoom, timeInfo, width, height) {
+    if (!baseCanvas) return;
+    const vw = width || g.canvas.width / (window.devicePixelRatio || 1);
+    const vh = height || g.canvas.height / (window.devicePixelRatio || 1);
+    g.save();
+    g.translate(vw / 2, vh / 2);
+    g.scale(zoom, zoom);
+    g.translate(-cam.x, -cam.y);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(baseCanvas, 0, 0, W, H);
+    drawAmbient(g, timeInfo, timeInfo && timeInfo.night > 0.5);
+    g.restore();
+  }
+
+  function getCameraView(cam, zoom) {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    return {
+      left: cam.x - vw / zoom / 2,
+      top: cam.y - vh / zoom / 2,
+      width: vw / zoom,
+      height: vh / zoom
+    };
+  }
+
+  function getDistrict(x, y) {
+    if (isRiverChannel(x, y)) return "珠江";
+    const match = D.DISTRICTS_AT.find(z => z.test(x, y));
+    return match ? match.label : "广州";
+  }
+
+  function routeAcrossRiver(from, to) {
+    const fromSouth = from.y > riverBottom(from.x);
+    const toSouth = to.y > riverBottom(to.x);
+    if (fromSouth === toSouth) return [];
+    let best = null;
+    let bestDist = Infinity;
+    BRIDGES.forEach(b => {
+      const d = Math.hypot(from.x - b.x, from.y - riverTop(b.x)) + Math.hypot(to.x - b.x, to.y - riverTop(b.x));
+      if (d < bestDist) { bestDist = d; best = b; }
+    });
+    if (!best) return [];
+    const top = riverTop(best.x);
+    const bot = riverBottom(best.x);
+    const northPoint = { x: best.x, y: top - 36 };
+    const southPoint = { x: best.x, y: bot + 36 };
+    return fromSouth ? [southPoint, northPoint] : [northPoint, southPoint];
+  }
+
+  function nearestBridgeSide(x, y) {
+    return y > riverBottom(x) ? "south" : "north";
+  }
+
+  // ---------------------------------------------------------
+  // Collision world
+  // ---------------------------------------------------------
+  function squaredDistanceToSegment(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    if (dx === 0 && dy === 0) return (px - ax) ** 2 + (py - ay) ** 2;
+    let t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy);
+    t = Math.max(0, Math.min(1, t));
+    const x = ax + t * dx;
+    const y = ay + t * dy;
+    return (px - x) ** 2 + (py - y) ** 2;
+  }
+
+  function buildRoadCorridors() {
+    const corridors = [];
+    D.ROADS.forEach(r => {
+      const half = (r.w * (r.major ? 0.82 : 0.9)) / 2;
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        corridors.push({
+          ax: r.pts[i][0], ay: r.pts[i][1],
+          bx: r.pts[i + 1][0], by: r.pts[i + 1][1],
+          half
+        });
+      }
+    });
+    D.MINOR_LANES.forEach(r => {
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        corridors.push({
+          ax: r.pts[i][0], ay: r.pts[i][1],
+          bx: r.pts[i + 1][0], by: r.pts[i + 1][1],
+          half: r.w / 2
+        });
+      }
+    });
+    return corridors;
+  }
+
+  function pointNearCorridor(x, y, corridors) {
+    for (let i = 0; i < corridors.length; i++) {
+      const c = corridors[i];
+      const d2 = squaredDistanceToSegment(x, y, c.ax, c.ay, c.bx, c.by);
+      if (d2 < (c.half + 1.2) ** 2) return true;
+    }
+    return false;
+  }
+
+  function pointInsidePark(x, y, extra) {
+    for (let i = 0; i < D.PARKS.length; i++) {
+      const p = D.PARKS[i];
+      if (p.id === "ersha") continue;
+      const dx = (x - p.x) / (p.rx + (extra || 0));
+      const dy = (y - p.y) / (p.ry + (extra || 0));
+      if (dx * dx + dy * dy <= 1) return true;
+    }
+    return false;
+  }
+
+  function colliderIntersectsWater(c) {
+    if (isWater(c.x + c.w / 2, c.y + c.h / 2)) return true;
+    if (isWater(c.x + 1, c.y + 1) || isWater(c.x + c.w - 1, c.y + 1)) return true;
+    if (isWater(c.x + 1, c.y + c.h - 1) || isWater(c.x + c.w - 1, c.y + c.h - 1)) return true;
+    return false;
+  }
+
+  function addLandmarkColliders() {
+    const add = (x, y, w, h, tag) => {
+      landmarkColliders.push({ x, y, w, h, tag });
+    };
+    // Footprints are hand-tuned around the illustrated landmark bases.
+    add(320, 512, 146, 58, "station");
+    add(635, 774, 112, 40, "ancestral");
+    add(988, 540, 62, 23, "five-rams");
+    add(1041, 710, 80, 30, "zhongshan-hall");
+    add(744, 934, 134, 34, "arcade");
+    add(786, 1001, 145, 24, "alley");
+    add(1115, 856, 8, 34, "arch-pillar-l");
+    add(1154, 856, 8, 34, "arch-pillar-r");
+    add(645, 1051, 120, 48, "shamian");
+    add(1928, 784, 214, 28, "cbd");
+    add(2057, 674, 107, 48, "stadium");
+    add(1803, 1363, 64, 36, "canton-tower");
+    add(2428, 1460, 280, 39, "expo");
+    add(1349, 1571, 102, 25, "zhongda-gate");
+    add(1494, 204, 34, 38, "baiyun-pavilion");
+    // Gate pillars, so the arches themselves remain walkable underneath.
+    add(1378, 1560, 7, 26, "zhongda-pillar-l");
+    add(1416, 1560, 7, 26, "zhongda-pillar-r");
+    // A few solid tower bases in the CBD so the skyline is not walk-through.
+    add(1958, 779, 22, 19, "cbd-tower-a");
+    add(2001, 778, 26, 20, "cbd-tower-b");
+    add(2044, 776, 24, 21, "cbd-tower-c");
+    add(2086, 777, 26, 19, "cbd-tower-d");
+    // Station clock tower / main hall footprint is larger than the forecourt.
+    add(372, 508, 36, 54, "station-clock");
+  }
+
+  function fillMaskRect(mask, c) {
+    const x0 = Math.max(0, Math.floor(c.x / MASK_CELL));
+    const y0 = Math.max(0, Math.floor(c.y / MASK_CELL));
+    const x1 = Math.min(mask.w - 1, Math.floor((c.x + c.w) / MASK_CELL));
+    const y1 = Math.min(mask.h - 1, Math.floor((c.y + c.h) / MASK_CELL));
+    for (let gy = y0; gy <= y1; gy++) {
+      for (let gx = x0; gx <= x1; gx++) {
+        mask.data[gy * mask.w + gx] = 1;
+      }
+    }
+  }
+
+  function clearMaskRoad(mask, c) {
+    const margin = 1.2;
+    const half = c.half + margin;
+    const x0 = Math.max(0, Math.floor((Math.min(c.ax, c.bx) - half) / MASK_CELL));
+    const y0 = Math.max(0, Math.floor((Math.min(c.ay, c.by) - half) / MASK_CELL));
+    const x1 = Math.min(mask.w - 1, Math.ceil((Math.max(c.ax, c.bx) + half) / MASK_CELL));
+    const y1 = Math.min(mask.h - 1, Math.ceil((Math.max(c.ay, c.by) + half) / MASK_CELL));
+    const halfSq = half * half;
+    for (let gy = y0; gy <= y1; gy++) {
+      for (let gx = x0; gx <= x1; gx++) {
+        const px = gx * MASK_CELL + MASK_CELL / 2;
+        const py = gy * MASK_CELL + MASK_CELL / 2;
+        if (squaredDistanceToSegment(px, py, c.ax, c.ay, c.bx, c.by) <= halfSq) {
+          mask.data[gy * mask.w + gx] = 0;
+        }
+      }
+    }
+  }
+
+  function clearMaskPark(mask, p) {
+    const pad = 2;
+    const x0 = Math.max(0, Math.floor((p.x - p.rx - pad) / MASK_CELL));
+    const y0 = Math.max(0, Math.floor((p.y - p.ry - pad) / MASK_CELL));
+    const x1 = Math.min(mask.w - 1, Math.ceil((p.x + p.rx + pad) / MASK_CELL));
+    const y1 = Math.min(mask.h - 1, Math.ceil((p.y + p.ry + pad) / MASK_CELL));
+    for (let gy = y0; gy <= y1; gy++) {
+      for (let gx = x0; gx <= x1; gx++) {
+        const px = gx * MASK_CELL + MASK_CELL / 2;
+        const py = gy * MASK_CELL + MASK_CELL / 2;
+        const dx = (px - p.x) / p.rx;
+        const dy = (py - p.y) / p.ry;
+        if (dx * dx + dy * dy <= 1) mask.data[gy * mask.w + gx] = 0;
+      }
+    }
+  }
+
+  function buildCollisionMask(corridors) {
+    const w = Math.ceil(W / MASK_CELL);
+    const h = Math.ceil(H / MASK_CELL);
+    const mask = { w, h, cell: MASK_CELL, data: new Uint8Array(w * h) };
+    // Every drawn rooftop becomes a solid footprint.
+    buildingColliders.forEach(c => fillMaskRect(mask, c));
+    // Roads and parks are painted over the low city texture. Clear exactly
+    // those cells so collision and the visible map agree.
+    corridors.forEach(c => clearMaskRoad(mask, c));
+    D.PARKS.forEach(p => {
+      if (p.id === "ersha") return;
+      clearMaskPark(mask, p);
+    });
+    // Landmarks are drawn above roads/parks, so their footprints are solid.
+    landmarkColliders.forEach(c => fillMaskRect(mask, c));
+    collisionMask = mask;
+  }
+
+  function solidCircle(x, y, r) {
+    if (!collisionMask) return false;
+    const cell = collisionMask.cell;
+    const x0 = Math.max(0, Math.floor((x - r) / cell));
+    const y0 = Math.max(0, Math.floor((y - r) / cell));
+    const x1 = Math.min(collisionMask.w - 1, Math.floor((x + r) / cell));
+    const y1 = Math.min(collisionMask.h - 1, Math.floor((y + r) / cell));
+    for (let gy = y0; gy <= y1; gy++) {
+      for (let gx = x0; gx <= x1; gx++) {
+        if (!collisionMask.data[gy * collisionMask.w + gx]) continue;
+        const rx = gx * cell;
+        const ry = gy * cell;
+        const nx = Math.max(rx, Math.min(x, rx + cell));
+        const ny = Math.max(ry, Math.min(y, ry + cell));
+        if ((x - nx) ** 2 + (y - ny) ** 2 <= r * r) return true;
+      }
+    }
+    return false;
+  }
+
+  function isWalkable(x, y, radius) {
+    const r = radius === undefined ? PLAYER_RADIUS : radius;
+    if (x < 22 || y < 22 || x > W - 22 || y > H - 22) return false;
+    if (isWater(x, y)) return false;
+    return !solidCircle(x, y, r);
+  }
+
+  function buildCollisionWorld() {
+    const corridors = buildRoadCorridors();
+    landmarkColliders = [];
+    addLandmarkColliders();
+    solidColliders = buildingColliders.concat(landmarkColliders);
+    buildCollisionMask(corridors);
+    buildNavGrid();
+  }
+
+  // POI 位置在 prepareWorldPositions 中可能被移动到可达点，
+  // 此函数在其后调用：为仍离道路走廊过远的 POI 补接入巷道，
+  // 重建碰撞掩码与导航网格，并把新巷道画进底图（幂等）。
+  function ensurePoiAccess() {
+    if (!built) return;
+    const corridors = buildRoadCorridors();
+    function nearestCorridor(x, y) {
+      let best = null, bd = Infinity;
+      for (const s of corridors) {
+        const dx = s.bx - s.ax, dy = s.by - s.ay;
+        const l2 = dx * dx + dy * dy || 1;
+        let t = ((x - s.ax) * dx + (y - s.ay) * dy) / l2;
+        t = Math.max(0, Math.min(1, t));
+        const px = s.ax + dx * t, py = s.ay + dy * t;
+        const d = Math.hypot(x - px, y - py) - s.half;
+        if (d < bd) { bd = d; best = { px, py, d }; }
+      }
+      return best;
+    }
+    const added = [];
+    D.POIS.forEach(p => {
+      const n = nearestCorridor(p.x, p.y);
+      if (n && n.d > 2) {
+        const lane = { w: 6, pts: [[p.x, p.y], [n.px, n.py]] };
+        D.MINOR_LANES.push(lane);
+        added.push(lane);
+      }
+    });
+    if (!added.length) return;
+    buildCollisionMask(buildRoadCorridors());
+    buildNavGrid();
+    // 画进 2D 底图（groundCanvas 若未建则稍后自动包含；已建则补画）
+    const paint = (canvas, scale) => {
+      if (!canvas) return;
+      const g = canvas.getContext("2d");
+      g.save();
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+      g.lineCap = "round"; g.lineJoin = "round";
+      added.forEach(lane => {
+        line(g, lane.pts);
+        g.strokeStyle = "rgba(115,103,79,.15)";
+        g.lineWidth = lane.w + 2.6;
+        g.stroke();
+        line(g, lane.pts);
+        g.strokeStyle = "rgba(246,239,224,.7)";
+        g.lineWidth = lane.w;
+        g.stroke();
+      });
+      g.restore();
+    };
+    paint(baseCanvas, BASE_RENDER_SCALE);
+    paint(groundCanvas, GROUND_RENDER_SCALE);
+  }
+
+  function buildNavGrid() {
+    const w = Math.ceil(W / NAV_CELL);
+    const h = Math.ceil(H / NAV_CELL);
+    const blocked = new Uint8Array(w * h);
+    for (let gy = 0; gy < h; gy++) {
+      for (let gx = 0; gx < w; gx++) {
+        const cx = gx * NAV_CELL + NAV_CELL / 2;
+        const cy = gy * NAV_CELL + NAV_CELL / 2;
+        if (cx < 22 || cy < 22 || cx > W - 22 || cy > H - 22 ||
+            isWater(cx, cy) || solidCircle(cx, cy, NAV_CLEARANCE)) {
+          blocked[gy * w + gx] = 1;
+        }
+      }
+    }
+    nav = { w, h, cell: NAV_CELL, blocked };
+  }
+
+  function navCellFree(cx, cy) {
+    if (!nav) return false;
+    if (cx < 0 || cy < 0 || cx >= nav.w || cy >= nav.h) return false;
+    return nav.blocked[cy * nav.w + cx] === 0;
+  }
+
+  function findNearestFreeCell(cx, cy, maxRadius) {
+    if (!nav) return null;
+    const maxR = maxRadius || 24;
+    if (navCellFree(cx, cy)) return { cx, cy };
+    for (let r = 1; r <= maxR; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (navCellFree(cx + dx, cy + dy)) return { cx: cx + dx, cy: cy + dy };
+        }
+      }
+    }
+    return null;
+  }
+
+  function cellToWorld(cx, cy) {
+    return {
+      x: cx * NAV_CELL + NAV_CELL / 2,
+      y: cy * NAV_CELL + NAV_CELL / 2
+    };
+  }
+
+  function findNearestWalkable(x, y, maxUnits) {
+    if (!nav) return { x, y };
+    if (isWalkable(x, y, PLAYER_RADIUS)) return { x, y };
+    const maxCells = Math.max(4, Math.ceil((maxUnits || 90) / NAV_CELL));
+    const c = findNearestFreeCell(Math.floor(x / NAV_CELL), Math.floor(y / NAV_CELL), maxCells);
+    if (!c) return null;
+    return cellToWorld(c.cx, c.cy);
+  }
+
+  function markReachable(x, y) {
+    if (!nav) return 0;
+    const start = findNearestFreeCell(
+      Math.max(0, Math.min(nav.w - 1, Math.floor(x / NAV_CELL))),
+      Math.max(0, Math.min(nav.h - 1, Math.floor(y / NAV_CELL))),
+      30
+    );
+    if (!start) return 0;
+    const reachable = new Uint8Array(nav.w * nav.h);
+    const queue = new Int32Array(nav.w * nav.h);
+    let head = 0;
+    let tail = 0;
+    const startIdx = start.cy * nav.w + start.cx;
+    queue[tail++] = startIdx;
+    reachable[startIdx] = 1;
+    let count = 1;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    while (head < tail) {
+      const idx = queue[head++];
+      const cx = idx % nav.w;
+      const cy = (idx - cx) / nav.w;
+      for (let d = 0; d < dirs.length; d++) {
+        const nx = cx + dirs[d][0];
+        const ny = cy + dirs[d][1];
+        if (!navCellFree(nx, ny)) continue;
+        if (dirs[d][0] !== 0 && dirs[d][1] !== 0) {
+          if (!navCellFree(cx + dirs[d][0], cy) || !navCellFree(cx, cy + dirs[d][1])) continue;
+        }
+        const ni = ny * nav.w + nx;
+        if (reachable[ni]) continue;
+        reachable[ni] = 1;
+        count += 1;
+        queue[tail++] = ni;
+      }
+    }
+    nav.reachable = reachable;
+    nav.reachableCount = count;
+    nav.reachableSeed = { cx: start.cx, cy: start.cy };
+    return count;
+  }
+
+  function findNearestReachable(x, y, maxUnits) {
+    if (!nav || !nav.reachable) return findNearestWalkable(x, y, maxUnits);
+    const maxCells = Math.max(4, Math.ceil((maxUnits || 90) / NAV_CELL));
+    const baseX = Math.floor(x / NAV_CELL);
+    const baseY = Math.floor(y / NAV_CELL);
+    for (let r = 0; r <= maxCells; r++) {
+      let best = null;
+      let bestD = Infinity;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const cx = baseX + dx;
+          const cy = baseY + dy;
+          if (cx < 0 || cy < 0 || cx >= nav.w || cy >= nav.h) continue;
+          if (!nav.reachable[cy * nav.w + cx]) continue;
+          const d = dx * dx + dy * dy;
+          if (d < bestD) { bestD = d; best = { cx, cy }; }
+        }
+      }
+      if (best) return cellToWorld(best.cx, best.cy);
+    }
+    return null;
+  }
+
+  function findPath(startX, startY, targetX, targetY) {
+    if (!nav) return null;
+    let sc = {
+      cx: Math.max(0, Math.min(nav.w - 1, Math.floor(startX / NAV_CELL))),
+      cy: Math.max(0, Math.min(nav.h - 1, Math.floor(startY / NAV_CELL)))
+    };
+    if (!navCellFree(sc.cx, sc.cy)) {
+      const sc2 = findNearestFreeCell(sc.cx, sc.cy, 30);
+      if (!sc2) return null;
+      sc = sc2;
+    }
+    let tc = {
+      cx: Math.max(0, Math.min(nav.w - 1, Math.floor(targetX / NAV_CELL))),
+      cy: Math.max(0, Math.min(nav.h - 1, Math.floor(targetY / NAV_CELL)))
+    };
+    if (!navCellFree(tc.cx, tc.cy)) {
+      const tc2 = findNearestFreeCell(tc.cx, tc.cy, 40);
+      if (!tc2) return null;
+      tc = tc2;
+    }
+    const total = nav.w * nav.h;
+    const startIdx = sc.cy * nav.w + sc.cx;
+    const goalIdx = tc.cy * nav.w + tc.cx;
+    if (startIdx === goalIdx) {
+      const pt = isWalkable(targetX, targetY, PLAYER_RADIUS)
+        ? { x: targetX, y: targetY }
+        : cellToWorld(tc.cx, tc.cy);
+      return { points: [pt], distance: Math.hypot(pt.x - startX, pt.y - startY), snapped: !isWalkable(targetX, targetY, PLAYER_RADIUS) };
+    }
+    const gScore = new Float32Array(total);
+    gScore.fill(Infinity);
+    const fScore = new Float32Array(total);
+    fScore.fill(Infinity);
+    const cameFrom = new Int32Array(total);
+    cameFrom.fill(-1);
+    const closed = new Uint8Array(total);
+    const openHeap = [];
+    const heuristic = (idx) => {
+      const x = idx % nav.w;
+      const y = (idx - x) / nav.w;
+      const dx = Math.abs(x - tc.cx);
+      const dy = Math.abs(y - tc.cy);
+      return Math.max(dx, dy) + 0.414 * Math.min(dx, dy);
+    };
+    const pushOpen = (idx) => {
+      const f = fScore[idx];
+      let i = openHeap.length;
+      openHeap.push({ idx, f });
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (openHeap[parent].f <= openHeap[i].f) break;
+        [openHeap[parent], openHeap[i]] = [openHeap[i], openHeap[parent]];
+        i = parent;
+      }
+    };
+    const popOpen = () => {
+      const top = openHeap[0];
+      const last = openHeap.pop();
+      if (openHeap.length && last) {
+        openHeap[0] = last;
+        let i = 0;
+        while (true) {
+          const l = i * 2 + 1;
+          const r = l + 1;
+          let small = i;
+          if (l < openHeap.length && openHeap[l].f < openHeap[small].f) small = l;
+          if (r < openHeap.length && openHeap[r].f < openHeap[small].f) small = r;
+          if (small === i) break;
+          [openHeap[i], openHeap[small]] = [openHeap[small], openHeap[i]];
+          i = small;
+        }
+      }
+      return top;
+    };
+    gScore[startIdx] = 0;
+    fScore[startIdx] = heuristic(startIdx);
+    pushOpen(startIdx);
+    const dirs = [
+      [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+      [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]
+    ];
+    let found = false;
+    let guard = 0;
+    while (openHeap.length && guard++ < 260000) {
+      const node = popOpen();
+      const idx = node.idx;
+      if (closed[idx]) continue;
+      closed[idx] = 1;
+      if (idx === goalIdx) { found = true; break; }
+      const x = idx % nav.w;
+      const y = (idx - x) / nav.w;
+      for (let d = 0; d < dirs.length; d++) {
+        const nx = x + dirs[d][0];
+        const ny = y + dirs[d][1];
+        if (nx < 0 || ny < 0 || nx >= nav.w || ny >= nav.h) continue;
+        const ni = ny * nav.w + nx;
+        if (closed[ni] || nav.blocked[ni]) continue;
+        if (dirs[d][0] !== 0 && dirs[d][1] !== 0) {
+          if (!navCellFree(x + dirs[d][0], y) || !navCellFree(x, y + dirs[d][1])) continue;
+        }
+        const tentative = gScore[idx] + dirs[d][2];
+        if (tentative >= gScore[ni]) continue;
+        cameFrom[ni] = idx;
+        gScore[ni] = tentative;
+        fScore[ni] = tentative + heuristic(ni);
+        pushOpen(ni);
+      }
+    }
+    if (!found) return null;
+    const cells = [];
+    let cur = goalIdx;
+    let safety = 0;
+    while (cur !== startIdx && cur !== -1 && safety++ < total) {
+      cells.push(cur);
+      cur = cameFrom[cur];
+    }
+    cells.push(startIdx);
+    cells.reverse();
+    let points = cells.map(idx => {
+      const x = idx % nav.w;
+      const y = (idx - x) / nav.w;
+      return cellToWorld(x, y);
+    });
+    // Use the actual player position as the first anchor when clear.
+    if (isWalkable(startX, startY, PLAYER_RADIUS)) points.unshift({ x: startX, y: startY });
+    // Light local smoothing: remove an intermediate point when the direct
+    // line to the following point is clear.
+    if (points.length > 2) {
+      const smoothed = [points[0]];
+      for (let i = 1; i < points.length - 1; i++) {
+        const prev = smoothed[smoothed.length - 1];
+        const next = points[i + 1];
+        if (!lineWalkable(prev.x, prev.y, next.x, next.y)) smoothed.push(points[i]);
+      }
+      smoothed.push(points[points.length - 1]);
+      points = smoothed;
+    }
+    // Replace the final nav cell with the actual click if it is walkable.
+    if (isWalkable(targetX, targetY, PLAYER_RADIUS)) {
+      const last = points[points.length - 1];
+      if (!last || points.length === 1 || lineWalkable(points[points.length - 2].x, points[points.length - 2].y, targetX, targetY)) {
+        points[points.length - 1] = { x: targetX, y: targetY };
+      }
+    }
+    let distance = 0;
+    for (let i = 1; i < points.length; i++) {
+      distance += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    }
+    return { points, distance, snapped: Math.abs(points[points.length - 1].x - targetX) > 1 || Math.abs(points[points.length - 1].y - targetY) > 1 };
+  }
+
+  function lineWalkable(ax, ay, bx, by) {
+    const d = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(1, Math.ceil(d / 1.5));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      if (!isWalkable(ax + (bx - ax) * t, ay + (by - ay) * t, PLAYER_RADIUS)) return false;
+    }
+    return true;
+  }
+
+  function toMeters(units) {
+    return units / ((D.WORLD && D.WORLD.unitsPerMeter) || 4);
+  }
+
+  function walkTimeSeconds(units) {
+    return toMeters(units) / ((D.WORLD && D.WORLD.walkSpeedMps) || 1.5);
+  }
+
+  window.MapSystem = {
+    build,
+    drawWorld,
+    drawNightGlow,
+    updateAmbient,
+    drawMinimap,
+    drawJournalMapBase,
+    journalCanvasToWorld,
+    getCameraView,
+    getDistrict,
+    routeAcrossRiver,
+    nearestBridgeSide,
+    isBlocked,
+    isWalkable,
+    ensurePoiAccess,
+    findPath,
+    findNearestWalkable,
+    findNearestReachable,
+    markReachable,
+    lineWalkable,
+    toMeters,
+    walkTimeSeconds,
+    getColliders: () => solidColliders,
+    getNav: () => nav,
+    isWater,
+    isRiverChannel,
+    riverTop,
+    riverBottom,
+    bridgeAt,
+    getBase: () => baseCanvas,
+    getGround: () => buildGroundMap(),
+    worldSize: WORLD,
+    get transform() { return jmTransform; }
+  };
+})();

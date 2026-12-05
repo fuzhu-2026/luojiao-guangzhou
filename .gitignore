@@ -1,0 +1,9 @@
+# 临时诊断脚本/日志
+.tmp-test/
+
+# 本地测试截图（README 使用 screenshots/ 目录）
+shots/
+
+# 系统文件
+Thumbs.db
+desktop.ini

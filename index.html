@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#efe7d5">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23b84934'/%3E%3Crect x='7' y='7' width='50' height='50' rx='2' fill='none' stroke='%23f1ead9' stroke-width='2' opacity='.55'/%3E%3Cpath d='M20 44V25h5l7 10 7-10h5v19h-5V33l-7 9-7-9v11z' fill='%23f1ead9'/%3E%3C/svg%3E">
+<title>落脚广州 · 城市生存手记</title>
+<meta name="description" content="一款以广州为原型的开放世界城市生存游戏。探索大街小巷，找到谋生的方法，在这座城里落脚。">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21.3l7.8-7.8 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/></symbol>
+  <symbol id="i-bowl" viewBox="0 0 24 24"><path d="M4 11h16c0 5-3.6 8-8 8s-8-3-8-8Z"/><path d="M3 20h18M8 8c0-1.2.6-1.7.6-2.8M12 8c0-1.5.7-2 .7-3.3M16 8c0-1.2.6-1.7.6-2.8"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13.2 2-8 12h6l-.4 8 8-12h-6l.4-8Z"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 8.5h8M9.5 12h5M8.5 15.5h7M12 7v10"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l1 13H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/><path d="M9 3v15M15 6v15"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4.5A3.5 3.5 0 0 1 7.5 8H20v13H7.5A3.5 3.5 0 0 0 4 17.5v-13Z"/><path d="M4 17.5A3.5 3.5 0 0 1 7.5 14H20M8 8V4.5A2.5 2.5 0 0 1 10.5 2H20v6"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.4 2.4 0 1 1 3.6 2.1c-.9.6-1.4 1.1-1.4 2.4M12 17.3v.2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 3h13l3 3v15H4V3Z"/><path d="M8 3v6h7V3M8 21v-7h8v7"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4V9Z"/><path d="M16 8a5 5 0 0 1 0 8M18.5 5.5a8.5 8.5 0 0 1 0 13"/></symbol>
+  <symbol id="i-muted" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4V9Z"/><path d="m16 9 5 6M21 9l-5 6"/></symbol>
+  <symbol id="i-work" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V4h6v3M3 12h18M10 12v2h4v-2"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Z"/><path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 5h4M11 19h2"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-rain" viewBox="0 0 24 24"><path d="M6 15a4 4 0 0 1 .5-8 6 6 0 0 1 11.5 1.5A3.5 3.5 0 0 1 18 15H6Z"/><path d="m8 18-1 3M13 18l-1 3M18 18l-1 3"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M4 20C4 10 10 4 21 3c0 11-6 17-17 17Z"/><path d="M4 20c3-6 7-9 12-11"/></symbol>
+  <symbol id="i-med" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 10v7M8.5 13.5h7M9 7V4h6v3"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+</svg>
+
+<main id="app">
+  <!-- ============ TITLE ============ -->
+  <section id="titleScreen" class="screen title-screen">
+    <div class="title-grain"></div>
+    <header class="title-top">
+      <div class="title-mark"><span class="mark-dot"></span> 落脚 · 城市生存手记</div>
+      <div class="title-top-right">北纬 23°06′ <span>·</span> 东经 113°15′</div>
+    </header>
+
+    <div class="title-layout">
+      <div class="title-copy">
+        <p class="eyebrow"><span class="eyebrow-line"></span>OPEN WORLD · 羊城谋生记</p>
+        <h1 class="title-logo" aria-label="落脚广州">
+          <span class="logo-main">落脚</span>
+          <span class="logo-city">广州</span>
+        </h1>
+        <p class="title-sub">一个年轻人，一座很大的城，<br>和一段还没写完的生活。</p>
+        <p class="title-intro">揣着四百二十块钱走下火车，你决定在这座潮湿、热闹、不讲情面的城市里，先活下去。</p>
+
+        <div class="title-actions">
+          <button id="btnStart" class="btn btn-primary btn-large">
+            <span>开始谋生</span>
+            <svg><use href="#i-arrow"/></svg>
+          </button>
+          <button id="btnContinue" class="btn btn-ghost btn-large is-hidden">
+            <span>继续上回</span>
+            <small id="saveMeta"></small>
+          </button>
+          <button id="btnTitleGuide" class="text-link">怎么玩？</button>
+        </div>
+
+        <div class="title-features">
+          <div><b>慢慢行</b><span>1.5 m/s 步行 · 地铁与公交穿城</span></div>
+          <div><b>要吃饭</b><span>饱食、体力与疾病都在消耗你</span></div>
+          <div><b>找活路</b><span>六种工作，藏在大街小巷里</span></div>
+        </div>
+      </div>
+
+      <div class="title-art" aria-hidden="true">
+        <div class="art-pin pin-a"><span></span></div>
+        <div class="art-pin pin-b"><span></span></div>
+        <div class="art-pin pin-c"><span></span></div>
+        <div class="map-sheet">
+          <div class="sheet-head"><span>羊城内外 · 手绘舆图</span><span>NO. 001</span></div>
+          <svg class="hero-svg" viewBox="0 0 760 850" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f3e5c9"/><stop offset="1" stop-color="#f1eadb"/>
+              </linearGradient>
+              <linearGradient id="riverGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#90b7b2"/><stop offset="1" stop-color="#729b9a"/>
+              </linearGradient>
+              <pattern id="heroLines" width="34" height="34" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
+                <line x1="0" y1="0" x2="0" y2="34" stroke="#25584f" stroke-width="0.7" opacity=".08"/>
+              </pattern>
+            </defs>
+            <rect width="760" height="850" fill="url(#skyGrad)"/>
+            <rect width="760" height="850" fill="url(#heroLines)"/>
+            <circle cx="540" cy="250" r="135" fill="#d98d62" opacity=".75"/>
+            <circle cx="540" cy="250" r="170" fill="none" stroke="#b4553e" stroke-width="1" stroke-dasharray="2 8" opacity=".5"/>
+            <path d="M0 388c100-72 170-88 250-52 66 30 113 9 177-35 62-43 139-43 210 6 63 44 91 59 123 47v120H0Z" fill="#a9b49c" opacity=".55"/>
+            <path d="M0 420c121-72 210-63 294-18 78 41 133 26 204-16 79-47 171-27 262 26v118H0Z" fill="#7f9683" opacity=".55"/>
+            <g fill="#435e50">
+              <path d="M32 480V352h38v128M57 352l20-34v162" opacity=".5"/>
+              <path d="M95 487V303h74v184M104 303l28-41 28 41" opacity=".62"/>
+              <path d="M579 469V324h52v145M592 324l15-44 14 44" opacity=".52"/>
+              <path d="M649 486V382h44v104" opacity=".42"/>
+              <rect x="183" y="392" width="53" height="103"/>
+              <rect x="236" y="424" width="37" height="72"/>
+              <path d="M292 499V373h68v126M300 373l27-48 27 48" opacity=".75"/>
+              <rect x="405" y="410" width="42" height="82" opacity=".8"/>
+              <rect x="447" y="382" width="48" height="110" opacity=".68"/>
+              <rect x="323" y="286" width="32" height="204" opacity=".3"/>
+            </g>
+            <g stroke="#345146" stroke-width="1.2" fill="none" opacity=".7">
+              <path d="M279 467V262M308 467V262M279 467c0-45 29-35 29-80s-29-40-29-85M308 467c0-45-29-35-29-80s29-40 29-85"/>
+              <ellipse cx="293" cy="300" rx="33" ry="10" fill="#efe5ce"/>
+              <ellipse cx="293" cy="392" rx="27" ry="7" fill="#efe5ce"/>
+              <path d="M293 262V208"/>
+              <circle cx="293" cy="203" r="4" fill="#b4553e" stroke="none"/>
+            </g>
+            <g stroke="#385448" stroke-width="1" fill="none" opacity=".55">
+              <path d="M0 620c95-8 155 16 246 12 130-6 190-32 306-21 86 8 143 31 208 23"/>
+              <path d="M0 665c95-8 155 16 246 12 130-6 190-32 306-21 86 8 143 31 208 23"/>
+            </g>
+            <path d="M0 560c104-16 184 8 274-3 112-14 183-35 293-24 75 7 132 27 193 20v297H0Z" fill="url(#riverGrad)"/>
+            <g stroke="#e9e1ce" stroke-width="1.1" opacity=".58" fill="none">
+              <path d="M40 598c90-10 140 12 210 4M310 590c75-9 145 7 212-2M570 588c57-4 107 9 160 4"/>
+              <path d="M90 642c60-9 132 9 199 1M350 637c85-6 141 10 225 3M610 641c43 1 86-6 120-4"/>
+              <path d="M18 715c97-13 163 9 266 0M330 708c102-12 190 9 295-4M90 794c116-12 220 10 326-1M478 789c82-6 153 6 235-3"/>
+              <path d="M150 755c67-7 117 7 175 1M380 750c67-7 117 7 175 1"/>
+            </g>
+            <g stroke="#e5ddc8" stroke-width="1.4" fill="#5c5140" opacity=".9">
+              <path d="M0 704c119-21 204-16 314 5 118 23 244 25 446-3" fill="none" stroke-width="13" opacity=".24"/>
+              <path d="M0 704c119-21 204-16 314 5 118 23 244 25 446-3" fill="none" stroke-width="2"/>
+              <path d="M339 690v74M354 690v74M339 701h15M339 716h15M339 731h15M339 746h15" opacity=".75"/>
+            </g>
+            <g transform="translate(28 46)" fill="none" stroke="#385448" opacity=".65">
+              <path d="M30 58c35-55 97-48 109 10 12-38 60-42 74-12" stroke-width="1.2"/>
+              <path d="M25 61c36-10 74-5 98 8" stroke-width="1.2"/>
+            </g>
+            <g fill="#385448" opacity=".7">
+              <path d="M108 282c12-9 27-8 36 3-14 8-28 7-36-3Z"/>
+              <path d="M160 239c9-7 20-6 27 2-10 6-20 5-27-2Z"/>
+              <path d="M541 330c11-8 24-7 33 2-12 7-24 6-33-2Z"/>
+            </g>
+            <g transform="translate(490 463)">
+              <path d="M12 48c18-32 32-44 54-43 5-13 26-18 35-4 23-2 39 13 43 33 18 1 27 11 30 24H2c-3-11 3-19 10-10Z" fill="#efe7d4" stroke="#4b5d4f" stroke-width="1.1"/>
+              <path d="M10 58h120" stroke="#4b5d4f" stroke-width="1.1"/>
+            </g>
+            <g stroke="#c9bfa7" fill="none" stroke-width="1">
+              <path d="M620 810c-4-61 25-103 45-150M646 722c18 1 31-9 41-21M631 760c-19-3-29-16-31-28"/>
+            </g>
+            <text x="36" y="816" font-family="Serif" font-size="11" fill="#5f594b" letter-spacing="5" opacity=".65">珠 江 水 长 · 慢 慢 行</text>
+          </svg>
+          <div class="sheet-route" aria-hidden="true">
+            <svg viewBox="0 0 760 850" preserveAspectRatio="none"><path d="M590 730c-120-40-128-178-237-220S245 345 156 305" /></svg>
+          </div>
+          <div class="art-pin pin-sheet-1"><span></span></div>
+          <div class="art-pin pin-sheet-2"><span></span></div>
+          <div class="art-pin pin-sheet-3"><span></span></div>
+          <div class="sheet-stamp">穗</div>
+          <div class="sheet-foot"><span>广州城 · 一九九〇年绘</span><span>比例尺 1:25000</span></div>
+        </div>
+        <div class="art-tape"></div>
+        <div class="art-note">
+          <span>阿妈说，</span>
+          “实在唔得，就返屋企。”
+          <i>—— 第一页</i>
+        </div>
+      </div>
+    </div>
+
+    <footer class="title-footer">
+      <span><kbd>WASD</kbd> 步行 1.5 m/s</span><span><kbd>E</kbd> 交谈 / 互动 / 乘车</span><span><kbd>M</kbd> 城市手账</span>
+      <span class="footer-mobile">触屏：摇杆步行 1.5 m/s · 右下互动 / 乘车</span>
+      <span class="footer-quote">“饮茶先啦。”</span>
+    </footer>
+    <div class="corner-credit">AN OPEN-WORLD STORY ABOUT STAYING</div>
+  </section>
+
+  <!-- ============ GAME ============ -->
+  <section id="gameShell" class="screen game-screen is-hidden">
+    <canvas id="view3dCanvas" aria-hidden="true"></canvas>
+    <canvas id="worldCanvas" aria-label="广州城市地图"></canvas>
+    <div id="fpsCrosshair" class="fps-crosshair is-hidden" aria-hidden="true"></div>
+    <div id="fpsHint" class="fps-hint is-hidden" aria-hidden="true"></div>
+    <button id="interiorExit" class="interior-exit is-hidden" title="回到街面">街面 ↗</button>
+    <div class="world-vignette"></div>
+    <div id="rainCanvasLayer" class="rain-layer" aria-hidden="true"></div>
+
+    <div class="hud">
+      <div class="hud-top-left">
+        <div class="brand-chip">落脚<span>广州</span></div>
+        <div class="clock-card paper-panel">
+          <div class="clock-main">
+            <div class="day-weather">
+              <span id="clockDay">第 1 天</span>
+              <span class="dot">·</span>
+              <span id="clockWeather">晴</span>
+            </div>
+            <div id="clockTime" class="clock-time">08:00</div>
+          </div>
+          <div class="money-box" title="现金">
+            <svg><use href="#i-coin"/></svg>
+            <span>¥</span><b id="clockMoney">420</b>
+          </div>
+        </div>
+
+        <div id="questPanel" class="quest-panel paper-panel">
+          <div class="quest-top">
+            <span id="questTag">第一章 · 落脚</span>
+            <button id="btnQuestOpen" class="mini-link" title="打开手账">详情 <svg><use href="#i-arrow"/></svg></button>
+          </div>
+          <h2 id="questTitle">去石牌村找陈姨</h2>
+          <p id="questDesc">沿着环市路往东南走，握手楼里有一间月租床位。</p>
+          <div class="quest-progress-row">
+            <div class="quest-progress"><span id="questProgressBar"></span></div>
+            <b id="questProgressText">0 / 1</b>
+          </div>
+          <div id="questTravel" class="quest-travel">距离 0m · 步行约 0分</div>
+        </div>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="minimap-panel paper-panel" id="minimapPanel">
+          <div class="minimap-head">
+            <span>羊城手绘</span>
+            <span id="discoveryCount">见闻 0 / 14</span>
+          </div>
+          <div class="minimap-wrap">
+            <canvas id="minimapCanvas" width="440" height="300" aria-label="小地图"></canvas>
+            <div class="minimap-frame"></div>
+            <button class="minimap-expand" id="minimapExpand" type="button" title="放大地图" aria-label="放大地图" aria-expanded="false">+</button>
+          </div>
+          <div class="minimap-foot">
+            <span id="districtLabel">越秀 · 广州站</span>
+            <button id="btnMapOpen" class="mini-link">全图 <kbd>M</kbd></button>
+          </div>
+        </div>
+        <div class="tool-rail">
+          <button class="tool-btn" data-tool="journal" title="城市手账 (M)"><svg><use href="#i-book"/></svg><span>手账</span></button>
+          <button class="tool-btn" data-tool="bag" title="行囊 (B)"><svg><use href="#i-bag"/></svg><span>行囊</span></button>
+          <button class="tool-btn" data-tool="help" title="生存指南 (H)"><svg><use href="#i-help"/></svg><span>指南</span></button>
+          <button class="tool-btn" data-tool="menu" title="菜单 (Esc)"><svg><use href="#i-menu"/></svg><span>菜单</span></button>
+        </div>
+      </div>
+
+      <div class="hud-bottom-left">
+        <div id="statusCard" class="status-card paper-panel">
+          <div class="vital vital-hp" title="生命值低于 20 就会倒下">
+            <div class="vital-head"><span><svg><use href="#i-heart"/></svg>生命</span><b id="hpNum">100</b></div>
+            <div class="vital-bar"><i id="hpFill"></i><em class="danger-mark" style="left:20%"></em></div>
+          </div>
+          <div class="vital vital-hunger" title="饱食度归零会持续损失生命">
+            <div class="vital-head"><span><svg><use href="#i-bowl"/></svg>饱食</span><b id="hungerNum">75</b></div>
+            <div class="vital-bar"><i id="hungerFill"></i></div>
+          </div>
+          <div class="vital vital-stamina" title="体力不足时无法工作，回住处睡一觉">
+            <div class="vital-head"><span><svg><use href="#i-bolt"/></svg>体力</span><b id="staminaNum">85</b></div>
+            <div class="vital-bar"><i id="staminaFill"></i></div>
+          </div>
+          <div class="vital-note"><span class="danger-dot"></span>生命 ≤ 20 即失败</div>
+        </div>
+        <div id="statusChips" class="status-chips"></div>
+      </div>
+
+      <div class="hud-bottom-center">
+        <div id="interactionHint" class="interaction-hint is-hidden">
+          <kbd>E</kbd><span id="interactText">交谈</span>
+        </div>
+        <div id="deliveryHud" class="delivery-hud is-hidden">
+          <div class="delivery-icon"><svg><use href="#i-pin"/></svg></div>
+          <div><b>跑腿中 · <span id="deliveryTime">--:--</span></b><span id="deliveryTarget">前往取餐点</span></div>
+        </div>
+        <div id="walkHud" class="walk-hud is-hidden">
+          <div class="walk-hud-mark">行</div>
+          <div><b>步行 · 1.5 m/s</b><span id="walkRemaining">剩余 0m · 约 0秒</span></div>
+        </div>
+        <div class="control-hint">
+          <span><kbd>WASD</kbd> 移动</span><span class="speed-label"><svg><use href="#i-leaf"/></svg>1.5 m/s</span><span><kbd>E</kbd> 互动</span><span class="desktop-only"><kbd>M</kbd> 手账</span>
+        </div>
+      </div>
+
+      <div id="touchControls" class="touch-controls">
+        <div id="joystick" class="joystick"><div id="joystickKnob" class="joystick-knob"></div></div>
+        <div class="touch-actions">
+          <div class="touch-aux">
+            <button id="btnTouchJump" class="touch-aux-btn" aria-label="跳跃"><svg><use href="#i-arrow"/></svg><span>跳</span></button>
+            <button id="btnTouchCrouch" class="touch-aux-btn" aria-label="蹲下" aria-pressed="false"><svg><use href="#i-bag"/></svg><span>蹲</span></button>
+          </div>
+          <button id="btnTouchInteract" class="touch-interact" aria-label="互动"><svg><use href="#i-spark"/></svg><span>互动</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+    <div id="screenEdgeHint" class="screen-edge-hint is-hidden"><span></span><small>目的地</small></div>
+    <div id="criticalVignette" class="critical-vignette"></div>
+    <div id="cinematicBars" class="cinematic-bars"><i></i><i></i></div>
+  </section>
+
+  <!-- ============ OVERLAYS ============ -->
+  <div id="modalLayer" class="modal-layer is-hidden" role="presentation">
+    <div class="modal-scrim" data-close-modal></div>
+    <div id="modalContent" class="modal-content" role="dialog" aria-modal="true" aria-label="游戏面板"></div>
+  </div>
+
+  <div id="dialogueLayer" class="dialogue-layer is-hidden" role="presentation">
+    <div class="dialogue-scrim"></div>
+    <div id="dialogueCard" class="dialogue-card">
+      <div class="dialogue-deco">羊城 · 街谈</div>
+      <div class="dialogue-main">
+        <div class="portrait-wrap">
+          <div id="dialoguePortrait" class="portrait"><span>陈</span></div>
+          <div class="portrait-shadow"></div>
+        </div>
+        <div class="dialogue-body">
+          <header class="dialogue-head">
+            <div><h3 id="dialogueName">陈姨</h3><p id="dialogueRole">石牌村房东</p></div>
+            <button id="btnDialogueClose" class="icon-btn" aria-label="结束交谈"><svg><use href="#i-close"/></svg></button>
+          </header>
+          <p id="dialogueText" class="dialogue-text"></p>
+          <div id="dialogueOptions" class="dialogue-options"></div>
+          <div class="dialogue-baseline"><span>点击正文跳过打字 · <kbd>1</kbd>–<kbd>4</kbd> 选择</span><span class="dialogue-page">···</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="transition" class="transition-overlay"><div class="transition-inner"><span id="transitionKicker">晨光</span><h2 id="transitionTitle">第二天</h2><p id="transitionText">广州，早晨六点半。</p></div></div>
+
+  <div id="endingScreen" class="screen ending-screen is-hidden">
+    <div id="endingArt" class="ending-art"></div>
+    <div class="ending-grain"></div>
+    <div class="ending-content">
+      <p id="endingKicker" class="eyebrow">CHAPTER COMPLETE</p>
+      <h1 id="endingTitle">你在广州<br>有了一个位置</h1>
+      <p id="endingText" class="ending-text"></p>
+      <div id="endingStats" class="ending-stats"></div>
+      <div class="ending-actions">
+        <button id="btnEndingRestart" class="btn btn-primary">再活一次</button>
+        <button id="btnEndingTitle" class="btn btn-ghost">回到封面</button>
+      </div>
+    </div>
+    <div class="ending-seal" id="endingSeal">穗</div>
+  </div>
+
+  <div id="loadingScreen" class="loading-screen is-hidden"><div class="loading-seal">穗</div><p>正在等一班开往广州的夜车…</p></div>
+</main>
+
+<script src="js/data.js"></script>
+<script src="js/world.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/interior3d.js"></script>
+<script src="js/audio3d.js"></script>
+<script src="js/crowd3d.js"></script>
+<script src="js/npcs3d.js"></script>
+<script src="js/props3d.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
