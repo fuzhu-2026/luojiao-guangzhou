@@ -4472,9 +4472,11 @@
       const lineObjects = lines.map(id => TRANSIT_LINE_BY_ID[id]).filter(Boolean);
       const waitMin = net.mode.waitMin;
       const minutes = Math.max(3, Math.ceil(waitMin + entry.dist));
-      let fare;
-      if (modeId === "bus") fare = 2 * Math.max(1, lineObjects.length);
-      else fare = 2 + Math.min(4, Math.floor(meters / 300));
+      // 票价由 TRANSIT_MODES 票价参数驱动：起步价 + 按公里跳价；fareStep 为 0（公交）即 baseFare 一口价
+      const km = meters / 1000;
+      const fare = (net.mode.fareStep > 0 && net.mode.fareKm > 0)
+        ? net.mode.baseFare + Math.floor(km / net.mode.fareKm) * net.mode.fareStep
+        : net.mode.baseFare;
       const fromIndex = starts[0];
       const startingLine = net.states[fromIndex].lineId;
       // If a state from a different starting line was chosen, the path's first
