@@ -26,6 +26,7 @@
   let baseCanvas = null;
   let groundCanvas = null;
   let minimapBase = null;
+  let minimapHalo = null;
   let built = false;
   let ambient = null;
   let jmTransform = null;
@@ -1140,6 +1141,7 @@
     const rnd = mulberry32(20240618);
     const STEP_X = 58;
     const STEP_Y = 48;
+    const corridors = getRoadCorridors();
     for (let gy = 60; gy < H - 60; gy += STEP_Y) {
       for (let gx = 56; gx < W - 56; gx += STEP_X) {
         const cx = gx + (rnd() - 0.5) * 12;
@@ -1159,12 +1161,19 @@
         // 桥面 / 桥头引道全部留空，保证过江可走
         if (rectNearBridgeDeck(bx, by, w, h, 30)) continue;
         if (rectTouchesIsland(bx, by, w, h)) continue;
-        drawCityBlock(g, bx, by, w, h, rnd, style);
+        // 道路走廊（含桥面/桥头引道）：命中的块拆到走廊外，碎块 <6×6 丢弃，
+        // 这样 3D 填充楼体不会压在路面上（2D 底图也不再靠路面色盖住楼块）。
+        const pieces = splitRectOutsideCorridors(bx, by, w, h, corridors, MIN_BUILDING_SIZE, 5);
+        if (!pieces.length) continue;
+        for (let k = 0; k < pieces.length; k++) {
+          const p = pieces[k];
+          drawCityBlock(g, p.x, p.y, p.w, p.h, rnd, style);
+        }
         if (rnd() < 0.14) drawTree(g, cx + w * 0.55, cy, 3.2 + rnd() * 2, rnd);
       }
     }
 
-    // 城中村：密排握手楼 + 一线天巷道
+    // 城中村：密排握手楼 + 一线天巷道（楼块同样避让道路/巷道走廊）
     getVillageZones().forEach(zone => {
       const zrnd = mulberry32(9100 + Math.round(zone.x));
       for (let gy = zone.y - zone.r; gy <= zone.y + zone.r; gy += 11) {
@@ -1172,7 +1181,24 @@
           if ((gx - zone.x) ** 2 + (gy - zone.y) ** 2 > zone.r * zone.r * 1.2) continue;
           if (zrnd() > 0.82) continue;
           if (isWater(gx, gy)) continue;
-          drawVillageBlock(g, gx + (zrnd() - 0.5) * 3, gy + (zrnd() - 0.5) * 3, 7 + zrnd() * 5, 6 + zrnd() * 5, zrnd);
+          const vx = gx + (zrnd() - 0.5) * 3;
+          const vy = gy + (zrnd() - 0.5) * 3;
+          const vw = 7 + zrnd() * 5;
+          const vh = 6 + zrnd() * 5;
+          // 巷道（走廊）从楼块中间穿过时，7–12 单位的握手楼无法对半拆；
+          // 优先把整块平移出巷道（握手楼沿巷道错位是真实的城中村肌理），
+          // 平移不下再丢弃，保证巷道贯通且楼不压路。
+          let pieces = splitRectOutsideCorridors(vx, vy, vw, vh, corridors, MIN_BUILDING_SIZE, 4);
+          if (!pieces.length) {
+            const shifted = shiftRectOutsideCorridors(
+              { x: vx, y: vy, w: vw, h: vh }, corridors, 9
+            );
+            if (shifted) pieces = [{ x: shifted.x, y: shifted.y, w: vw, h: vh }];
+          }
+          for (let k = 0; k < pieces.length; k++) {
+            const p = pieces[k];
+            drawVillageBlock(g, p.x, p.y, p.w, p.h, zrnd);
+          }
         }
       }
       // 巷口电线
@@ -1241,9 +1267,14 @@
     const units = 1 + Math.floor(rnd() * 3);
     let cursorX = x;
     for (let i = 0; i < units; i++) {
-      const uw = i === units - 1 ? x + w - cursorX : w * (0.3 + rnd() * 0.35);
+      let uw = i === units - 1 ? x + w - cursorX : w * (0.3 + rnd() * 0.35);
+      // 单元必须严格落在候选矩形内（收缩后可能只有 6 单位宽）：
+      // 越界单元会让 3D 楼体重新压到路面上（__roadBuildingOverlaps ≠ 0）。
+      uw = Math.min(uw, x + w - cursorX);
+      if (!(uw > 0.5)) break;
       const uh = h * (0.55 + rnd() * 0.4);
-      const uy = y + (rnd() - 0.5) * (h - uh) * 0.7;
+      // 竖向错落同样留在候选矩形内。
+      const uy = y + rnd() * (h - uh);
       buildingColliders.push({ x: cursorX, y: uy, w: uw, h: uh, tag: "urban" });
       // shadow
       g.fillStyle = "rgba(72,66,48,.13)";
@@ -1966,10 +1997,45 @@
     g.restore();
   }
 
-  // 跨江桥：桥轴 = data 的 angle（0–180 北起顺时针），桥长按河道宽度与桥轴倾角计算
+  // 桥头短引道：把桥面两端接到最近同岸道路端点/路面上（≤20 单位）。
+  // 宽度取桥面宽与所接道路视觉宽度的较小值，画法与主路一致（浅色铺装 + 中线）。
+  function drawBridgeApproach(g, from, target, deckW) {
+    if (!target) return;
+    const laneW = clamp(Math.min(deckW, roadDrawW(target.road)), 8, 26);
+    const pts = [[from.x, from.y], [target.x, target.y]];
+    if (Math.hypot(target.x - from.x, target.y - from.y) < 0.08) return;
+    g.save();
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    line(g, pts);
+    g.strokeStyle = "rgba(111,99,76,.18)";
+    g.lineWidth = laneW + 4;
+    g.stroke();
+    line(g, pts);
+    g.strokeStyle = "#efe6d2";
+    g.lineWidth = laneW;
+    g.stroke();
+    line(g, pts);
+    g.strokeStyle = "rgba(255,252,242,.55)";
+    g.lineWidth = Math.max(2, laneW - 6);
+    g.stroke();
+    g.restore();
+  }
+
+  // 跨江桥：桥面按 BRIDGES 的 x,y,angle 绘制（canvasAngle = 桥轴方向），
+  // 两端各生成短引道接到最近两岸道路端点（≤20 单位），桥头区域已由道路走廊
+  // 避让（drawUrban 不生成建筑）保证无楼体。
   function drawBridges(g) {
     const geos = ensureBridgeGeometry();
+    const approaches = bridgeApproaches();
     g.save();
+    // 先铺引道，桥面随后覆盖接头处，保证连接处不露缝
+    geos.forEach((b, bi) => {
+      const ap = approaches[bi];
+      if (!ap) return;
+      drawBridgeApproach(g, b.northEnd, ap.north, b.deckW);
+      drawBridgeApproach(g, b.southEnd, ap.south, b.deckW);
+    });
     geos.forEach(b => {
       const L = b.len, DW = b.deckW;
       g.save();
@@ -2539,74 +2605,280 @@
   }
 
   function drawShamian(g, x, y) {
-    // 沙面岛：欧式建筑群（红砖/奶白/拱窗/小圆顶/塔楼）+ 榕树 + 江边步道
-    drawTree(g, x - 58, y + 9, 11, mulberry32(44));
-    drawTree(g, x + 52, y + 4, 12, mulberry32(45));
-    drawTree(g, x - 16, y - 32, 8, mulberry32(46));
-    drawTree(g, x + 34, y - 26, 7, mulberry32(47));
-    const bldg = (bx, w, h, wall, roofStyle) => {
+    // 沙面岛：2–3 层欧式连排街区（券廊/拱窗/坡顶/女儿墙/烟囱/塔楼）+ 古榕 + 江边步道。
+    // 配色取 docs/ref/photos-2015-2017.md §6：米白 #E8E1D2、奶油黄 #D9C49A、
+    // 红砖 #9B5A45、白线脚 #E8E3D8、灰瓦 #7C7A72、木窗 #6E4A38、铁艺 #2E2E2E。
+    const CREAM = "#e8e1d2";
+    const CREAM_LIGHT = "#f5efe2";
+    const CREAM_SHADE = "#c9c0ae";
+    const YELLOW = "#d9c49a";
+    const YELLOW_SHADE = "#b3a078";
+    const BRICK = "#9b5a45";
+    const BRICK_SHADE = "#7e4636";
+    const TRIM = "#e8e3d8";
+    const TILE = "#7c7a72";
+    const WOOD = "#6e4a38";
+    const IRON = "#2e2e2e";
+    const FLOOR = 7.6;
+
+    // 古榕（先画，建筑压在前景）
+    drawTree(g, x - 60, y + 8, 10.5, mulberry32(44));
+    drawTree(g, x + 55, y + 3, 11.5, mulberry32(45));
+    drawTree(g, x - 14, y - 30, 7.5, mulberry32(46));
+    drawTree(g, x + 36, y - 24, 6.5, mulberry32(47));
+
+    // 单栋：底层券廊 + 楼上拱窗 + 白色线脚 + 屋顶（坡顶/女儿墙/穹顶/塔楼）
+    const house = (bx, bw, floors, wall, shade, roof, seed) => {
+      const hrnd = mulberry32(seed);
+      const bh = floors * FLOOR;
+      const top = y - bh;
+      // 楼体 + 背光面
       g.fillStyle = wall;
-      g.fillRect(bx, y - h, w, h + 4);
-      g.fillStyle = "rgba(108,92,67,.22)";
-      g.fillRect(bx, y - h, w, 3);
-      g.strokeStyle = "rgba(112,95,68,.36)";
-      g.lineWidth = 0.6;
-      g.strokeRect(bx, y - h, w, h + 4);
-      // 两排拱窗
-      g.strokeStyle = "rgba(80,103,87,.55)";
-      g.lineWidth = 0.55;
-      for (let row = 0; row < 2; row++) {
-        for (let j = 0; j < 3; j++) {
-          const wx = bx + 5 + j * (w - 10) / 2;
-          const wy = y - h + 6 + row * 10;
-          if (wx + 3 > bx + w - 3) continue;
+      g.fillRect(bx, top, bw, bh + 2.5);
+      g.fillStyle = shade;
+      g.globalAlpha = 0.4;
+      g.fillRect(bx + bw * 0.8, top, bw * 0.2, bh + 2.5);
+      g.globalAlpha = 1;
+      const bays = Math.max(2, Math.floor(bw / 6.2));
+      const bayW = bw / bays;
+      // 楼上拱窗（2–3 层）+ 楼层线脚 + 铁艺阳台
+      for (let k = 1; k < floors; k++) {
+        const bandTop = y - (k + 1) * FLOOR;
+        for (let a = 0; a < bays; a++) {
+          const wcx = bx + bayW * (a + 0.5);
+          const wy = bandTop + FLOOR * 0.22;
+          const ww = Math.min(2.5, bayW * 0.26);
+          const wh = FLOOR * 0.5;
+          g.fillStyle = WOOD;
           g.beginPath();
-          g.arc(wx, wy, 2.2, Math.PI, 0);
-          g.lineTo(wx + 2.2, wy + 4.5);
-          g.lineTo(wx - 2.2, wy + 4.5);
+          g.moveTo(wcx - ww, wy + wh);
+          g.lineTo(wcx - ww, wy + ww);
+          g.arc(wcx, wy + ww, ww, Math.PI, 0);
+          g.lineTo(wcx + ww, wy + wh);
           g.closePath();
+          g.fill();
+          g.strokeStyle = TRIM;
+          g.lineWidth = 0.55;
           g.stroke();
+          // 绿色装饰窗套（S14 特征）
+          g.strokeStyle = "rgba(106,128,104,.55)";
+          g.lineWidth = 0.45;
+          g.beginPath();
+          g.arc(wcx, wy + ww, ww + 0.7, Math.PI, 0);
+          g.stroke();
+          // 铁艺小阳台
+          if (hrnd() < 0.45) {
+            g.strokeStyle = IRON;
+            g.lineWidth = 0.45;
+            const ry = wy + wh + 0.5;
+            g.beginPath();
+            g.moveTo(wcx - ww - 0.9, ry);
+            g.lineTo(wcx + ww + 0.9, ry);
+            g.stroke();
+            for (let n = -2; n <= 2; n++) {
+              g.beginPath();
+              g.moveTo(wcx + n * ww * 0.5, ry);
+              g.lineTo(wcx + n * ww * 0.5, ry + 1.3);
+              g.stroke();
+            }
+          }
         }
+        g.fillStyle = TRIM;
+        g.fillRect(bx, bandTop - 0.45, bw, 1.1);
       }
-      if (roofStyle === "dome") {
-        g.fillStyle = "#b98e6a";
+      // 底层券廊：半圆拱 + 白柱
+      g.fillStyle = shade;
+      g.globalAlpha = 0.45;
+      for (let a = 0; a < bays; a++) {
+        const acx = bx + bayW * (a + 0.5);
+        const ar = Math.min(2.3, bayW * 0.3);
+        const ay = y - FLOOR * 0.7;
         g.beginPath();
-        g.arc(bx + w / 2, y - h - 1, w / 2.4, Math.PI, 0);
-        g.fill();
-        g.strokeStyle = "rgba(96,72,52,.4)";
-        g.lineWidth = 0.5;
-        g.stroke();
-      } else if (roofStyle === "tower") {
-        g.fillStyle = "#cbbfa4";
-        g.fillRect(bx + w / 2 - 4, y - h - 9, 8, 9);
-        g.fillStyle = "#6b7d6d";
-        g.beginPath();
-        g.moveTo(bx + w / 2 - 5.4, y - h - 9);
-        g.lineTo(bx + w / 2, y - h - 15);
-        g.lineTo(bx + w / 2 + 5.4, y - h - 9);
+        g.arc(acx, ay, ar, Math.PI, 0);
+        g.lineTo(acx + ar, y - 1.2);
+        g.lineTo(acx - ar, y - 1.2);
         g.closePath();
         g.fill();
-      } else {
-        g.fillStyle = "rgba(108,92,67,.3)";
-        g.fillRect(bx - 1.4, y - h - 3.4, w + 2.8, 3.4);
       }
+      g.globalAlpha = 1;
+      g.strokeStyle = TRIM;
+      g.lineWidth = 0.6;
+      for (let a = 0; a < bays; a++) {
+        const acx = bx + bayW * (a + 0.5);
+        const ar = Math.min(2.3, bayW * 0.3);
+        g.beginPath();
+        g.arc(acx, y - FLOOR * 0.7, ar, Math.PI, 0);
+        g.stroke();
+      }
+      g.fillStyle = TRIM;
+      for (let a = 1; a < bays; a++) {
+        g.fillRect(bx + bayW * a - 0.9, y - FLOOR * 0.78, 1.8, FLOOR * 0.76);
+      }
+      // 檐口 + 白色线脚
+      g.fillStyle = TRIM;
+      g.fillRect(bx - 1.2, top - 1.8, bw + 2.4, 2.2);
+      g.fillStyle = shade;
+      g.fillRect(bx - 0.5, top - 2.5, bw + 1, 0.9);
+      // 屋顶
+      if (roof === "pitch") {
+        const roofH = 5.2 + hrnd() * 1.8;
+        g.fillStyle = TILE;
+        g.beginPath();
+        g.moveTo(bx - 2.6, top - 1.6);
+        g.lineTo(bx + bw / 2, top - roofH - 1.6);
+        g.lineTo(bx + bw + 2.6, top - 1.6);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = "rgba(70,70,64,.5)";
+        g.lineWidth = 0.6;
+        g.stroke();
+        // 瓦垄
+        g.strokeStyle = "rgba(120,118,110,.35)";
+        g.lineWidth = 0.4;
+        for (let k = 1; k <= 4; k++) {
+          const t = k / 5;
+          const lx = bx - 2.6 + (bw + 5.2) * t;
+          g.beginPath();
+          g.moveTo(lx, top - 1.8);
+          g.lineTo(bx + bw / 2 + (lx - bx - bw / 2) * 0.3, top - 1.6 - roofH * 0.72);
+          g.stroke();
+        }
+        // 烟囱
+        const chx = bx + bw * (0.22 + hrnd() * 0.5);
+        g.fillStyle = BRICK_SHADE;
+        g.fillRect(chx, top - roofH * 0.7, 2.2, roofH * 0.6);
+        g.fillStyle = "#6b5b4e";
+        g.fillRect(chx - 0.5, top - roofH * 0.7 - 1.1, 3.2, 1.2);
+        // 老虎窗
+        if (hrnd() < 0.55) {
+          const dx = bx + bw * (0.55 + hrnd() * 0.25);
+          g.fillStyle = CREAM_LIGHT;
+          g.beginPath();
+          g.moveTo(dx - 2.1, top - roofH * 0.42);
+          g.lineTo(dx, top - roofH * 0.64);
+          g.lineTo(dx + 2.1, top - roofH * 0.42);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = "rgba(80,78,70,.45)";
+          g.lineWidth = 0.45;
+          g.stroke();
+          g.fillStyle = WOOD;
+          g.fillRect(dx - 0.9, top - roofH * 0.42, 1.8, 2.1);
+        }
+      } else if (roof === "dome") {
+        g.fillStyle = "#b98e6a";
+        g.beginPath();
+        g.arc(bx + bw / 2, top - 1.4, bw * 0.2, Math.PI, 0);
+        g.fill();
+        g.strokeStyle = "rgba(96,72,52,.5)";
+        g.lineWidth = 0.6;
+        g.stroke();
+        g.strokeStyle = "rgba(238,227,205,.5)";
+        g.lineWidth = 0.45;
+        for (let k = 1; k <= 2; k++) {
+          g.beginPath();
+          g.arc(bx + bw / 2, top - 1.4, bw * 0.2 * k * 0.45, Math.PI, 0);
+          g.stroke();
+        }
+        g.fillStyle = "#8f7554";
+        g.fillRect(bx + bw / 2 - 0.6, top - bw * 0.2 - 2.4, 1.2, 2.8);
+      } else if (roof === "tower") {
+        // 小塔楼：方塔 + 拱窗 + 尖顶 + 旗杆
+        const tw = Math.min(9, bw * 0.5);
+        const tx = bx + bw / 2 - tw / 2;
+        const th = FLOOR * 1.5;
+        g.fillStyle = CREAM_LIGHT;
+        g.fillRect(tx, top - th - 1.6, tw, th + 1.6);
+        g.strokeStyle = "rgba(112,95,68,.3)";
+        g.lineWidth = 0.5;
+        g.strokeRect(tx, top - th - 1.6, tw, th + 1.6);
+        g.fillStyle = TRIM;
+        g.fillRect(tx - 0.9, top - th - 1.6, tw + 1.8, 1.6);
+        g.fillStyle = WOOD;
+        g.beginPath();
+        g.arc(tx + tw / 2, top - th + th * 0.36, 1.2, Math.PI, 0);
+        g.lineTo(tx + tw / 2 + 1.2, top - th + th * 0.62);
+        g.lineTo(tx + tw / 2 - 1.2, top - th + th * 0.62);
+        g.closePath();
+        g.fill();
+        g.fillStyle = TILE;
+        g.beginPath();
+        g.moveTo(tx - 1.7, top - th - 1.6);
+        g.lineTo(tx + tw / 2, top - th - tw * 0.95 - 1.6);
+        g.lineTo(tx + tw + 1.7, top - th - 1.6);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = "rgba(70,70,64,.5)";
+        g.lineWidth = 0.6;
+        g.stroke();
+        g.strokeStyle = "#3d463f";
+        g.lineWidth = 0.55;
+        g.beginPath();
+        g.moveTo(tx + tw / 2, top - th - tw * 0.95 - 1.6);
+        g.lineTo(tx + tw / 2, top - th - tw * 0.95 - 4.2);
+        g.stroke();
+      } else {
+        // 女儿墙 + 铁艺栏杆
+        g.fillStyle = TRIM;
+        g.fillRect(bx - 1, top - 2.6, bw + 2, 2.6);
+        g.strokeStyle = IRON;
+        g.lineWidth = 0.45;
+        const railY = top - 2.6;
+        for (let k = 1; k < Math.floor(bw / 2.2); k++) {
+          const rx = bx + k * 2.2;
+          g.beginPath();
+          g.moveTo(rx, railY);
+          g.lineTo(rx, railY - 2.3);
+          g.stroke();
+        }
+        g.beginPath();
+        g.moveTo(bx, railY - 2.3);
+        g.lineTo(bx + bw, railY - 2.3);
+        g.stroke();
+      }
+      // 立面外框（手绘墨线）
+      g.strokeStyle = "rgba(112,95,68,.32)";
+      g.lineWidth = 0.55;
+      g.strokeRect(bx, top, bw, bh + 2.5);
     };
-    bldg(x - 48, 30, 22, "#e2d3b6", "cornice");
-    bldg(x - 14, 32, 27, "#d8c3a2", "dome");
-    bldg(x + 22, 28, 20, "#e8dcc4", "tower");
-    bldg(x + 48, 18, 15, "#ddcdb0", "cornice");
-    // 江边步道 + 栏杆 + 灯柱
-    g.strokeStyle = "rgba(239,231,212,.65)";
-    g.lineWidth = 3;
-    g.beginPath(); g.moveTo(x - 70, y + 18); g.lineTo(x + 70, y + 16); g.stroke();
-    g.strokeStyle = "rgba(150,140,116,.5)";
-    g.lineWidth = 0.8;
-    g.beginPath(); g.moveTo(x - 70, y + 15); g.lineTo(x + 70, y + 13); g.stroke();
-    g.fillStyle = "rgba(90,82,60,.5)";
-    for (let i = 0; i < 7; i++) {
-      const lx = x - 63 + i * 21;
-      g.beginPath(); g.arc(lx, y + 13, 1.1, 0, Math.PI * 2); g.fill();
+
+    // 连排街坊：2–3 层高低错落（坡顶 / 女儿墙 / 穹顶 / 塔楼）
+    house(x - 64, 20, 2, CREAM, CREAM_SHADE, "pitch", 101);
+    house(x - 43, 22, 3, YELLOW, YELLOW_SHADE, "parapet", 102);
+    house(x - 20, 17, 2, CREAM_LIGHT, CREAM_SHADE, "dome", 103);
+    house(x - 2, 20, 3, BRICK, BRICK_SHADE, "tower", 104);
+    house(x + 19, 22, 2, YELLOW, YELLOW_SHADE, "pitch", 105);
+    house(x + 42, 19, 3, CREAM, CREAM_SHADE, "parapet", 106);
+
+    // 江边步道 + 铁艺栏杆 + 灯柱
+    g.strokeStyle = "rgba(154,149,140,.5)";
+    g.lineWidth = 3.4;
+    g.beginPath(); g.moveTo(x - 74, y + 18); g.lineTo(x + 72, y + 15.6); g.stroke();
+    g.strokeStyle = "rgba(239,231,212,.7)";
+    g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(x - 74, y + 16.4); g.lineTo(x + 72, y + 14); g.stroke();
+    g.strokeStyle = IRON;
+    g.lineWidth = 0.55;
+    g.beginPath(); g.moveTo(x - 74, y + 13.6); g.lineTo(x + 72, y + 11.2); g.stroke();
+    for (let i = 0; i < 15; i++) {
+      const lx = x - 72 + i * 10;
+      const ly = y + 13.4 - i * 0.17;
+      g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx, ly + 1.6); g.stroke();
     }
+    g.fillStyle = "rgba(90,82,60,.55)";
+    for (let i = 0; i < 6; i++) {
+      const lx = x - 62 + i * 24;
+      g.beginPath(); g.arc(lx, y + 13.2 - i * 0.4, 1.15, 0, Math.PI * 2); g.fill();
+    }
+    // 沙面西桥入口意象：两柱 + 横梁
+    g.strokeStyle = "rgba(120,105,80,.5)";
+    g.lineWidth = 1.1;
+    g.beginPath();
+    g.moveTo(x - 70, y - 4); g.lineTo(x - 70, y + 6);
+    g.moveTo(x - 64, y - 4); g.lineTo(x - 64, y + 6);
+    g.stroke();
+    g.fillStyle = "rgba(223,212,188,.85)";
+    g.fillRect(x - 72.5, y - 6.4, 11, 2.6);
     iconLabel(g, "沙面", x + 2, y + 51, 12);
   }
 
@@ -2983,90 +3255,364 @@
   }
 
   function drawCathedral(g, x, y) {
-    // 石室圣心大教堂：哥特式双尖塔 + 玫瑰窗 + 尖拱门窗
-    shadowEllipse(g, x, y, 30, 8, 0.13);
-    g.fillStyle = "#d3c7ab";
-    g.fillRect(x - 17, y - 20, 34, 23);
-    g.strokeStyle = "rgba(94,82,60,.45)";
+    // 石室圣心大教堂：全花岗岩哥特式——中殿 + 双尖塔 + 玫瑰窗 + 尖券门 + 扶壁 + 小尖饰。
+    // 配色取 docs/ref/photos-2015-2017.md §7：花岗岩 #9C978D / 受光 #B5AFA5 /
+    // 背光 #6E6A62、玫瑰窗 #4A5F9E + #8E3B4A、金色点 #C9A24A、铜门 #5A4A32。
+    const GRANITE = "#9c978d";
+    const GRANITE_LIGHT = "#b5afa5";
+    const GRANITE_DARK = "#6e6a62";
+    const SPIRE = "#8a857b";
+    const SPIRE_DARK = "#5e5a52";
+    const GLASS_BLUE = "#4a5f9e";
+    const GLASS_RED = "#8e3b4a";
+    const GOLD = "#c9a24a";
+    const DOOR = "#5a4a32";
+    const PLAZA = "#b3ada2";
+    shadowEllipse(g, x, y, 34, 9, 0.14);
+    // 前广场 + 台阶
+    g.globalAlpha = 0.55;
+    g.fillStyle = PLAZA;
+    g.fillRect(x - 26, y + 2, 52, 5);
+    g.globalAlpha = 1;
+    g.fillStyle = GRANITE_LIGHT;
+    g.fillRect(x - 16, y - 1.6, 32, 1.6);
+    g.fillRect(x - 13, y + 0.1, 26, 1.4);
+    // 中殿主体
+    g.fillStyle = GRANITE;
+    g.fillRect(x - 13, y - 22, 26, 22);
+    g.strokeStyle = "rgba(78,74,66,.55)";
     g.lineWidth = 0.7;
-    g.strokeRect(x - 17, y - 20, 34, 23);
-    // 玫瑰窗
-    g.beginPath(); g.arc(x, y - 11, 4.6, 0, Math.PI * 2);
-    g.fillStyle = "#8d7393"; g.fill();
-    g.strokeStyle = "rgba(70,58,74,.6)"; g.lineWidth = 0.6; g.stroke();
-    g.strokeStyle = "rgba(238,229,209,.5)";
-    for (let i = 0; i < 6; i++) {
-      const a = i * Math.PI / 3;
+    g.strokeRect(x - 13, y - 22, 26, 22);
+    // 两侧扶壁（带小尖顶）
+    [-1, 1].forEach(side => {
+      const bx = side < 0 ? x - 15.4 : x + 12.8;
+      g.fillStyle = GRANITE_LIGHT;
+      g.fillRect(bx, y - 23, 2.6, 23);
+      g.strokeStyle = "rgba(78,74,66,.45)";
+      g.lineWidth = 0.5;
+      g.strokeRect(bx, y - 23, 2.6, 23);
+      g.fillStyle = SPIRE;
       g.beginPath();
-      g.moveTo(x, y - 11);
-      g.lineTo(x + Math.cos(a) * 4.2, y - 11 + Math.sin(a) * 4.2);
+      g.moveTo(bx - 0.8, y - 23);
+      g.lineTo(bx + 1.3, y - 28.5);
+      g.lineTo(bx + 3.4, y - 23);
+      g.closePath();
+      g.fill();
+    });
+    // 正立面（双塔之间的中段）
+    g.fillStyle = GRANITE_LIGHT;
+    g.fillRect(x - 9.2, y - 23, 18.4, 23);
+    g.strokeStyle = "rgba(78,74,66,.45)";
+    g.lineWidth = 0.6;
+    g.strokeRect(x - 9.2, y - 23, 18.4, 23);
+    // 尖券门：中央大铜门 + 两侧小门（尖拱 + 层叠拱券）
+    const portal = (px, pw, ph) => {
+      g.beginPath();
+      g.moveTo(px - pw / 2, y);
+      g.lineTo(px - pw / 2, y - ph * 0.5);
+      g.quadraticCurveTo(px - pw / 2, y - ph * 0.88, px, y - ph);
+      g.quadraticCurveTo(px + pw / 2, y - ph * 0.88, px + pw / 2, y - ph * 0.5);
+      g.lineTo(px + pw / 2, y);
+      g.closePath();
+      g.fillStyle = DOOR;
+      g.fill();
+      g.strokeStyle = GRANITE_DARK;
+      g.lineWidth = 0.6;
+      g.stroke();
+      // 拱券线脚
+      g.strokeStyle = "rgba(232,227,216,.65)";
+      g.lineWidth = 0.5;
+      for (let k = 1; k <= 2; k++) {
+        const s = 1 - k * 0.16;
+        g.beginPath();
+        g.moveTo(px - pw / 2 * s, y - ph * 0.08);
+        g.lineTo(px - pw / 2 * s, y - ph * 0.5 * s);
+        g.quadraticCurveTo(px - pw / 2 * s, y - ph * 0.88 * s, px, y - ph * s);
+        g.quadraticCurveTo(px + pw / 2 * s, y - ph * 0.88 * s, px + pw / 2 * s, y - ph * 0.5 * s);
+        g.lineTo(px + pw / 2 * s, y - ph * 0.08);
+        g.stroke();
+      }
+      // 铜门竖缝
+      g.strokeStyle = "rgba(30,24,16,.45)";
+      g.lineWidth = 0.4;
+      g.beginPath();
+      g.moveTo(px, y);
+      g.lineTo(px, y - ph * 0.6);
+      g.stroke();
+    };
+    portal(x, 5.8, 9);
+    portal(x - 6.4, 3, 6);
+    portal(x + 6.4, 3, 6);
+    // 玫瑰窗：花岗岩窗框 + 彩色玻璃扇面 + 石券辐条 + 金色花心
+    const roseY = y - 16.4;
+    g.fillStyle = GRANITE_LIGHT;
+    g.beginPath(); g.arc(x, roseY, 5.4, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = GRANITE_DARK;
+    g.lineWidth = 0.7;
+    g.stroke();
+    for (let i = 0; i < 8; i++) {
+      const a0 = (i / 8) * Math.PI * 2;
+      const a1 = ((i + 1) / 8) * Math.PI * 2;
+      g.beginPath();
+      g.arc(x, roseY, 4.3, a0, a1);
+      g.arc(x, roseY, 0.9, a1, a0, true);
+      g.closePath();
+      g.fillStyle = i % 2 === 0 ? GLASS_BLUE : GLASS_RED;
+      g.fill();
+    }
+    g.strokeStyle = "rgba(232,227,216,.7)";
+    g.lineWidth = 0.5;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(x + Math.cos(a) * 0.9, roseY + Math.sin(a) * 0.9);
+      g.lineTo(x + Math.cos(a) * 4.3, roseY + Math.sin(a) * 4.3);
       g.stroke();
     }
-    // 尖拱门
-    g.fillStyle = "#7c6a50";
+    g.beginPath(); g.arc(x, roseY, 3, 0, Math.PI * 2);
+    g.strokeStyle = "rgba(232,227,216,.55)";
+    g.stroke();
+    g.fillStyle = GOLD;
+    g.beginPath(); g.arc(x, roseY, 0.9, 0, Math.PI * 2); g.fill();
+    // 山花 + 十字
+    g.fillStyle = GRANITE_LIGHT;
     g.beginPath();
-    g.arc(x, y + 1, 2.6, Math.PI, 0);
-    g.lineTo(x + 2.6, y + 3);
-    g.lineTo(x - 2.6, y + 3);
-    g.closePath(); g.fill();
-    // 双尖塔
+    g.moveTo(x - 9.2, y - 23);
+    g.lineTo(x, y - 33.5);
+    g.lineTo(x + 9.2, y - 23);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = "rgba(78,74,66,.5)";
+    g.lineWidth = 0.6;
+    g.stroke();
+    g.strokeStyle = GRANITE_DARK;
+    g.lineWidth = 0.9;
+    g.beginPath();
+    g.moveTo(x, y - 33.5); g.lineTo(x, y - 38.6);
+    g.moveTo(x - 2, y - 36.8); g.lineTo(x + 2, y - 36.8);
+    g.stroke();
+    // 双尖塔（塔身 → 钟室尖券窗 → 檐口 → 尖锥 → 十字）
     [-14, 14].forEach(dx => {
-      g.fillStyle = "#cabd9e";
-      g.fillRect(x + dx - 5, y - 40, 10, 41);
-      g.strokeStyle = "rgba(94,82,60,.4)";
+      const tx = x + dx - 5;
+      // 塔身
+      g.fillStyle = GRANITE;
+      g.fillRect(tx, y - 32, 10, 32);
+      g.strokeStyle = "rgba(78,74,66,.5)";
       g.lineWidth = 0.6;
-      g.strokeRect(x + dx - 5, y - 40, 10, 41);
-      g.fillStyle = "#6d5a72";
-      g.fillRect(x + dx - 1.6, y - 33, 3.2, 7);
-      g.fillRect(x + dx - 1.2, y - 22, 2.4, 5);
+      g.strokeRect(tx, y - 32, 10, 32);
+      // 角部隅石（明暗交替）
+      g.fillStyle = GRANITE_DARK;
+      g.globalAlpha = 0.35;
+      for (let k = 0; k < 6; k++) {
+        g.fillRect(tx, y - 4 - k * 5, 1.4, 2.4);
+        g.fillRect(tx + 8.6, y - 4 - k * 5, 1.4, 2.4);
+      }
+      g.globalAlpha = 1;
+      // 楼层线脚
+      g.fillStyle = GRANITE_LIGHT;
+      g.fillRect(tx - 0.5, y - 12, 11, 1);
+      g.fillRect(tx - 0.5, y - 22, 11, 1);
+      // 钟室尖券窗（百叶）
+      g.fillStyle = GRANITE_DARK;
       g.beginPath();
-      g.moveTo(x + dx - 5.6, y - 40);
-      g.lineTo(x + dx, y - 53);
-      g.lineTo(x + dx + 5.6, y - 40);
+      g.moveTo(tx + 2.8, y - 23.5);
+      g.lineTo(tx + 2.8, y - 28.5);
+      g.quadraticCurveTo(tx + 2.8, y - 30.6, tx + 5, y - 31.2);
+      g.quadraticCurveTo(tx + 7.2, y - 30.6, tx + 7.2, y - 28.5);
+      g.lineTo(tx + 7.2, y - 23.5);
       g.closePath();
-      g.fillStyle = "#5e5566";
       g.fill();
-      g.strokeStyle = "rgba(52,46,58,.5)";
-      g.lineWidth = 0.5;
+      g.strokeStyle = "rgba(232,227,216,.5)";
+      g.lineWidth = 0.4;
+      for (let k = 0; k < 3; k++) {
+        g.beginPath();
+        g.moveTo(tx + 3.6 + k * 1.4, y - 24.5);
+        g.lineTo(tx + 3.6 + k * 1.4, y - 29.6);
+        g.stroke();
+      }
+      // 檐口挑出
+      g.fillStyle = GRANITE_LIGHT;
+      g.fillRect(tx - 1.2, y - 33.2, 12.4, 1.4);
+      // 尖锥
+      g.fillStyle = SPIRE;
+      g.beginPath();
+      g.moveTo(tx - 0.9, y - 33.2);
+      g.lineTo(tx + 5, y - 47);
+      g.lineTo(tx + 10.9, y - 33.2);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = SPIRE_DARK;
+      g.lineWidth = 0.55;
       g.stroke();
-      g.strokeStyle = "#403a46";
+      // 尖锥棱线
+      g.strokeStyle = "rgba(216,211,200,.4)";
+      g.lineWidth = 0.4;
+      g.beginPath();
+      g.moveTo(tx + 5, y - 47);
+      g.lineTo(tx + 3.2, y - 33.2);
+      g.moveTo(tx + 5, y - 47);
+      g.lineTo(tx + 6.8, y - 33.2);
+      g.stroke();
+      // 四角小尖饰
+      [-1, 1].forEach(s => {
+        const px = tx + 5 + s * 5.4;
+        g.fillStyle = SPIRE_DARK;
+        g.beginPath();
+        g.moveTo(px - 1.2, y - 33.2);
+        g.lineTo(px, y - 38.4);
+        g.lineTo(px + 1.2, y - 33.2);
+        g.closePath();
+        g.fill();
+      });
+      // 塔尖十字
+      g.strokeStyle = SPIRE_DARK;
       g.lineWidth = 0.7;
-      g.beginPath(); g.moveTo(x + dx, y - 53); g.lineTo(x + dx, y - 58); g.stroke();
-      g.beginPath(); g.moveTo(x + dx - 2, y - 56); g.lineTo(x + dx + 2, y - 56); g.stroke();
+      g.beginPath();
+      g.moveTo(tx + 5, y - 47); g.lineTo(tx + 5, y - 51);
+      g.moveTo(tx + 3.6, y - 49.4); g.lineTo(tx + 6.4, y - 49.4);
+      g.stroke();
     });
     iconLabel(g, "石室圣心大教堂", x, y + 30, 10);
   }
 
   function drawCustoms(g, x, y) {
-    // 粤海关大钟楼：白色门廊主体 + 钟面 + 女儿墙小顶
-    shadowEllipse(g, x, y, 26, 7, 0.12);
-    g.fillStyle = "#e2d4b6";
-    g.fillRect(x - 15, y - 24, 30, 29);
-    g.strokeStyle = "rgba(99,86,63,.4)";
-    g.lineWidth = 0.6;
-    g.strokeRect(x - 15, y - 24, 30, 29);
-    for (let i = 0; i < 4; i++) {
-      g.fillStyle = "rgba(191,177,146,.95)";
-      g.fillRect(x - 12 + i * 8, y - 15, 2.2, 17);
+    // 粤海关大钟楼：新古典主义——3 层横楼 + 8 根白色立柱 + 中央钟楼（钟面 + 山花 + 小穹顶 + 旗杆）。
+    // 配色取 docs/ref/photos-2015-2017.md §8：米白石材 #DCD5C5、立柱 #E2DBCC、
+    // 窗洞 #4A4136、钟面 #F2EFE6 / 黑针 #222、檐口 #C4BCAA、屋顶 #6E6A62。
+    const STONE = "#dcd5c5";
+    const STONE_LIGHT = "#ede6d6";
+    const STONE_DARK = "#b0a896";
+    const COLUMN = "#e2dbcc";
+    const WINDOW = "#4a4136";
+    const CLOCK_FACE = "#f2efe6";
+    const HAND = "#222222";
+    const CORNICE = "#c4bcaa";
+    const ROOF = "#6e6a62";
+    shadowEllipse(g, x, y, 30, 8, 0.13);
+    // 台基 / 台阶
+    g.fillStyle = STONE_DARK;
+    g.globalAlpha = 0.7;
+    g.fillRect(x - 19, y + 2, 38, 3);
+    g.globalAlpha = 1;
+    g.fillStyle = STONE_LIGHT;
+    g.fillRect(x - 16, y - 0.4, 32, 1.6);
+    g.fillRect(x - 13, y + 1, 26, 1.2);
+    // 主体 3 层
+    g.fillStyle = STONE;
+    g.fillRect(x - 17, y - 24, 34, 24);
+    g.strokeStyle = "rgba(99,86,63,.42)";
+    g.lineWidth = 0.7;
+    g.strokeRect(x - 17, y - 24, 34, 24);
+    // 楼层檐口线脚
+    g.fillStyle = CORNICE;
+    g.fillRect(x - 17.6, y - 8.4, 35.2, 1.2);
+    g.fillRect(x - 17.6, y - 16.4, 35.2, 1.2);
+    // 窗：底层高窗 + 上两层方窗（深色窗洞 + 白色窗台）
+    const winCols = [-14, -10, -6, 6, 10, 14];
+    winCols.forEach(wx => {
+      g.fillStyle = WINDOW;
+      g.fillRect(x + wx - 1.3, y - 14.6, 2.6, 5.4);
+      g.fillRect(x + wx - 1.3, y - 6.6, 2.6, 4.8);
+      g.fillRect(x + wx - 1.3, y - 22.4, 2.6, 4.2);
+      g.fillStyle = STONE_LIGHT;
+      g.fillRect(x + wx - 1.6, y - 8.9, 3.2, 0.6);
+      g.fillRect(x + wx - 1.6, y - 16.9, 3.2, 0.6);
+    });
+    // 正立面 8 根白色立柱（柱础 + 柱头）
+    g.fillStyle = COLUMN;
+    for (let i = 0; i < 8; i++) {
+      const cx = x - 14 + i * 4;
+      g.fillRect(cx - 0.8, y - 23.4, 1.6, 15);
+      g.fillRect(cx - 1.4, y - 9, 2.8, 1.2);
+      g.fillRect(cx - 1.4, y - 24.2, 2.8, 1.2);
     }
-    g.fillStyle = "#d5c5a4";
-    g.fillRect(x - 7.5, y - 41, 15, 17);
+    // 檐口 + 女儿墙栏杆
+    g.fillStyle = CORNICE;
+    g.fillRect(x - 18.2, y - 25.4, 36.4, 1.6);
+    g.fillStyle = STONE_LIGHT;
+    g.fillRect(x - 17.4, y - 27.4, 34.8, 2);
+    g.strokeStyle = "rgba(120,106,80,.4)";
+    g.lineWidth = 0.45;
+    for (let i = 0; i < 17; i++) {
+      const bx = x - 16.4 + i * 2.1;
+      g.beginPath();
+      g.moveTo(bx, y - 27.4);
+      g.lineTo(bx, y - 25.4);
+      g.stroke();
+    }
+    // 中央钟楼：塔身（含钟室）+ 钟面 + 山花 + 小穹顶 + 旗杆
+    g.fillStyle = STONE;
+    g.fillRect(x - 6.2, y - 42, 12.4, 18);
     g.strokeStyle = "rgba(99,86,63,.45)";
-    g.strokeRect(x - 7.5, y - 41, 15, 17);
-    g.beginPath(); g.arc(x, y - 34.6, 4, 0, Math.PI * 2);
-    g.fillStyle = "#f7f0dc"; g.fill();
-    g.strokeStyle = "#5d5445"; g.lineWidth = 0.8; g.stroke();
-    g.beginPath(); g.moveTo(x, y - 34.6); g.lineTo(x, y - 37.4); g.lineTo(x + 1.8, y - 33.8); g.stroke();
-    g.fillStyle = "#b8a983";
-    g.fillRect(x - 9, y - 44, 18, 3.6);
+    g.lineWidth = 0.6;
+    g.strokeRect(x - 6.2, y - 42, 12.4, 18);
+    // 塔身两侧壁柱
+    g.fillStyle = STONE_LIGHT;
+    g.fillRect(x - 6.8, y - 42, 1.6, 18);
+    g.fillRect(x + 5.2, y - 42, 1.6, 18);
+    // 钟面
+    g.fillStyle = CLOCK_FACE;
+    g.beginPath(); g.arc(x, y - 35.8, 4.4, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = STONE_DARK;
+    g.lineWidth = 0.9;
+    g.stroke();
+    // 钟点刻度
+    g.strokeStyle = HAND;
+    g.lineWidth = 0.4;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(x + Math.cos(a) * 3.5, y - 35.8 + Math.sin(a) * 3.5);
+      g.lineTo(x + Math.cos(a) * 4.1, y - 35.8 + Math.sin(a) * 4.1);
+      g.stroke();
+    }
+    // 时针 / 分针
+    g.lineWidth = 0.75;
     g.beginPath();
-    g.moveTo(x - 6.4, y - 44);
-    g.lineTo(x, y - 49.6);
-    g.lineTo(x + 6.4, y - 44);
+    g.moveTo(x, y - 35.8); g.lineTo(x, y - 38.9);
+    g.moveTo(x, y - 35.8); g.lineTo(x + 2.6, y - 34.7);
+    g.stroke();
+    g.fillStyle = HAND;
+    g.beginPath(); g.arc(x, y - 35.8, 0.5, 0, Math.PI * 2); g.fill();
+    // 山花（三角楣）
+    g.fillStyle = STONE_LIGHT;
+    g.beginPath();
+    g.moveTo(x - 7.4, y - 42);
+    g.lineTo(x, y - 47.6);
+    g.lineTo(x + 7.4, y - 42);
     g.closePath();
-    g.fillStyle = "#c6b791"; g.fill();
-    g.strokeStyle = "rgba(99,86,63,.4)";
-    g.lineWidth = 0.5; g.stroke();
+    g.fill();
+    g.strokeStyle = "rgba(99,86,63,.5)";
+    g.lineWidth = 0.6;
+    g.stroke();
+    // 小穹顶 + 旗杆
+    g.fillStyle = ROOF;
+    g.beginPath();
+    g.arc(x, y - 47.6, 4.2, Math.PI, 0);
+    g.fill();
+    g.strokeStyle = "rgba(60,58,52,.5)";
+    g.lineWidth = 0.5;
+    g.stroke();
+    g.strokeStyle = "#4a4b45";
+    g.lineWidth = 0.7;
+    g.beginPath();
+    g.moveTo(x, y - 51.6); g.lineTo(x, y - 56.4);
+    g.stroke();
+    g.fillStyle = "#a8442f";
+    g.fillRect(x + 0.2, y - 56.2, 4.2, 2.6);
+    // 中央入口
+    g.fillStyle = WINDOW;
+    g.beginPath();
+    g.moveTo(x - 2.6, y);
+    g.lineTo(x - 2.6, y - 4.4);
+    g.quadraticCurveTo(x - 2.6, y - 6.6, x, y - 7);
+    g.quadraticCurveTo(x + 2.6, y - 6.6, x + 2.6, y - 4.4);
+    g.lineTo(x + 2.6, y);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = STONE_DARK;
+    g.lineWidth = 0.5;
+    g.stroke();
     iconLabel(g, "粤海关大钟楼", x, y + 26, 10);
   }
 
@@ -3858,6 +4404,31 @@
     return idx;
   }
 
+  // 小地图「当前位置」呼吸光环：一次性预渲染成 64×64 渐变 sprite，
+  // 每帧只 drawImage + globalAlpha，不产生任何堆分配。
+  function ensureMinimapHalo() {
+    if (minimapHalo) return minimapHalo;
+    minimapHalo = document.createElement("canvas");
+    minimapHalo.width = 64;
+    minimapHalo.height = 64;
+    const hg = minimapHalo.getContext("2d");
+    const grad = hg.createRadialGradient(32, 32, 6, 32, 32, 32);
+    grad.addColorStop(0, "rgba(198,150,70,0)");
+    grad.addColorStop(0.42, "rgba(198,150,70,0.08)");
+    grad.addColorStop(0.66, "rgba(214,164,78,0.5)");
+    grad.addColorStop(0.8, "rgba(198,150,70,0.2)");
+    grad.addColorStop(1, "rgba(198,150,70,0)");
+    hg.fillStyle = grad;
+    hg.fillRect(0, 0, 64, 64);
+    // 一圈细金线，强化「当前位置」记号
+    hg.strokeStyle = "rgba(206,160,80,0.55)";
+    hg.lineWidth = 1.1;
+    hg.beginPath();
+    hg.arc(32, 32, 23, 0, Math.PI * 2);
+    hg.stroke();
+    return minimapHalo;
+  }
+
   function drawMinimap(canvas, state, player, camera, zoom, questTarget, viewYaw) {
     if (!minimapBase) return;
     const g = canvas.getContext("2d");
@@ -3926,6 +4497,16 @@
 
     // player
     if (player) {
+      // 当前位置呼吸光环（预渲染 sprite，每帧仅 drawImage + globalAlpha，零分配）
+      const halo = ensureMinimapHalo();
+      if (halo) {
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 640);
+        const dia = 22 + pulse * 6;
+        g.save();
+        g.globalAlpha = 0.5 + pulse * 0.4;
+        g.drawImage(halo, player.x * sx - dia / 2, player.y * sy - dia / 2, dia, dia);
+        g.restore();
+      }
       // first-person view cone (optional; only when viewYaw is supplied)
       if (typeof viewYaw === "number") {
         const px = player.x * sx;
@@ -4097,7 +4678,8 @@
         corridors.push({
           ax: r.pts[i][0], ay: r.pts[i][1],
           bx: r.pts[i + 1][0], by: r.pts[i + 1][1],
-          half
+          half,
+          kind: "road", id: r.id, name: r.name
         });
       }
     });
@@ -4107,7 +4689,8 @@
         corridors.push({
           ax: r.pts[i][0], ay: r.pts[i][1],
           bx: r.pts[i + 1][0], by: r.pts[i + 1][1],
-          half: finiteNumber(r.w, 6) / 2
+          half: finiteNumber(r.w, 6) / 2,
+          kind: "lane"
         });
       }
     });
@@ -4121,6 +4704,330 @@
       if (d2 < (c.half + 1.2) ** 2) return true;
     }
     return false;
+  }
+
+  // ---------------------------------------------------------
+  // 道路走廊避让（建筑 / 城中村 / 地标 footprint 不压路面）
+  // ---------------------------------------------------------
+  // 走廊 = buildRoadCorridors()（ROADS + MINOR_LANES）+ 桥面矩形 + 桥头引道。
+  // 判定用「矩形到走廊中心线距离 < half + ROAD_CLEAR_MARGIN」，命中则把矩形
+  // 拆分/收缩到走廊外（最小 MIN_BUILDING_SIZE×MIN_BUILDING_SIZE 才保留）。
+  const ROAD_CLEAR_MARGIN = 2;
+  const MIN_BUILDING_SIZE = 6;
+  const BRIDGE_APPROACH_MAX = 20;  // 桥头接「道路端点」的最大距离
+  const BRIDGE_CONNECTOR_MAX = 26; // 端点太远时退化为最近道路折线点的最大距离
+  const LANDMARK_MAX_SHIFT = 64;   // 地标 collider 平移避让上限
+  const LANDMARK_MIN_PIECE = 1.2;  // 地标裁切后碎块最小边
+
+  let roadCorridorCache = null;
+  let bridgeApproachCache = null;
+  let roadBuildingOverlapStats = null;
+  let landmarkRoadFitStats = [];
+
+  // 点到线段最近点（不平方，供几何距离使用）
+  function closestOnSegment(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    if (l2 < 1e-9) return { x: ax, y: ay, dist: Math.hypot(px - ax, py - ay) };
+    let t = ((px - ax) * dx + (py - ay) * dy) / l2;
+    t = Math.max(0, Math.min(1, t));
+    const x = ax + dx * t;
+    const y = ay + dy * t;
+    return { x, y, dist: Math.hypot(px - x, py - y) };
+  }
+
+  // 两条线段是否相交（含端点接触）
+  function segmentsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+    const rx = bx - ax, ry = by - ay;
+    const sx = dx - cx, sy = dy - cy;
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) < 1e-9) return false;
+    const t = ((cx - ax) * sy - (cy - ay) * sx) / den;
+    const u = ((cx - ax) * ry - (cy - ay) * rx) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+  }
+
+  function distancePointRect(px, py, x, y, w, h) {
+    const dx = Math.max(x - px, 0, px - (x + w));
+    const dy = Math.max(y - py, 0, py - (y + h));
+    return Math.hypot(dx, dy);
+  }
+
+  // 线段到轴对齐矩形的最近距离（0 = 相交/接触）
+  function distanceSegmentRect(ax, ay, bx, by, x, y, w, h) {
+    const x1 = x + w, y1 = y + h;
+    if (ax >= x && ax <= x1 && ay >= y && ay <= y1) return 0;
+    if (bx >= x && bx <= x1 && by >= y && by <= y1) return 0;
+    if (segmentsCross(ax, ay, bx, by, x, y, x1, y)) return 0;
+    if (segmentsCross(ax, ay, bx, by, x1, y, x1, y1)) return 0;
+    if (segmentsCross(ax, ay, bx, by, x1, y1, x, y1)) return 0;
+    if (segmentsCross(ax, ay, bx, by, x, y1, x, y)) return 0;
+    let d = Math.min(
+      closestOnSegment(x, y, ax, ay, bx, by).dist,
+      closestOnSegment(x1, y, ax, ay, bx, by).dist,
+      closestOnSegment(x1, y1, ax, ay, bx, by).dist,
+      closestOnSegment(x, y1, ax, ay, bx, by).dist
+    );
+    d = Math.min(d, distancePointRect(ax, ay, x, y, w, h), distancePointRect(bx, by, x, y, w, h));
+    return d;
+  }
+
+  function nearestRoadEndpoint(point, northSide) {
+    let best = null;
+    let bestD = Infinity;
+    const roads = D.ROADS || [];
+    for (let i = 0; i < roads.length; i++) {
+      const pts = roads[i].pts;
+      if (!pts || pts.length < 2) continue;
+      const cands = [pts[0], pts[pts.length - 1]];
+      for (let k = 0; k < 2; k++) {
+        const ep = cands[k];
+        const epNorth = ep[1] < riverCenterY(ep[0]);
+        if (epNorth !== northSide) continue;
+        const d = Math.hypot(point.x - ep[0], point.y - ep[1]);
+        if (d < bestD) {
+          bestD = d;
+          best = { x: ep[0], y: ep[1], dist: d, road: roads[i] };
+        }
+      }
+    }
+    return best;
+  }
+
+  function nearestRoadPoint(point) {
+    let best = null;
+    let bestD = Infinity;
+    const roads = D.ROADS || [];
+    for (let i = 0; i < roads.length; i++) {
+      const pts = roads[i].pts;
+      if (!pts || pts.length < 2) continue;
+      for (let k = 0; k < pts.length - 1; k++) {
+        const p = closestOnSegment(point.x, point.y, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]);
+        if (p.dist < bestD) {
+          bestD = p.dist;
+          best = { x: p.x, y: p.y, dist: p.dist, road: roads[i] };
+        }
+      }
+    }
+    return best;
+  }
+
+  // 桥头引道：两端优先接「最近同岸道路端点」（≤20 单位，task-17 对齐后正好落位）；
+  // 当前数据桥头离端点较远时，退化为最近道路折线点（≤26 单位）的短接线，
+  // 保证桥面与路面视觉连续。缓存一次，供绘制与建筑避让共用。
+  function bridgeApproaches() {
+    if (bridgeApproachCache) return bridgeApproachCache;
+    const geos = ensureBridgeGeometry();
+    bridgeApproachCache = geos.map(b => {
+      const pick = (end, northSide) => {
+        const ep = nearestRoadEndpoint(end, northSide);
+        if (ep && ep.dist <= BRIDGE_APPROACH_MAX) return { x: ep.x, y: ep.y, dist: ep.dist, road: ep.road, kind: "endpoint" };
+        const near = nearestRoadPoint(end);
+        if (near && near.dist <= BRIDGE_CONNECTOR_MAX) {
+          // 只接同岸路面，避免引道跨到对岸
+          const nearNorth = near.y < riverCenterY(near.x);
+          if (nearNorth === northSide) return { x: near.x, y: near.y, dist: near.dist, road: near.road, kind: "connector" };
+        }
+        return null;
+      };
+      return {
+        id: b.id,
+        north: pick(b.northEnd, true),
+        south: pick(b.southEnd, false)
+      };
+    });
+    return bridgeApproachCache;
+  }
+
+  // 建筑/地标避让用的完整走廊集合（roads + lanes + 桥面 + 桥头引道），只构建一次。
+  function getRoadCorridors() {
+    if (roadCorridorCache) return roadCorridorCache;
+    const corridors = buildRoadCorridors();
+    const geos = ensureBridgeGeometry();
+    const approaches = bridgeApproaches();
+    for (let i = 0; i < geos.length; i++) {
+      const b = geos[i];
+      corridors.push({
+        ax: b.northEnd.x, ay: b.northEnd.y,
+        bx: b.southEnd.x, by: b.southEnd.y,
+        half: b.deckW / 2,
+        kind: "bridge", id: b.id, name: b.name
+      });
+      const ap = approaches[i];
+      if (!ap) continue;
+      [["northEnd", ap.north], ["southEnd", ap.south]].forEach(entry => {
+        const end = b[entry[0]];
+        const target = entry[1];
+        if (!target) return;
+        const laneW = clamp(Math.min(b.deckW, roadDrawW(target.road)), 8, 26);
+        corridors.push({
+          ax: end.x, ay: end.y, bx: target.x, by: target.y,
+          half: laneW / 2,
+          kind: "approach", id: b.id, name: b.name
+        });
+      });
+    }
+    // 预计算「半宽 + 余量」包围盒，建筑候选快筛时先做矩形重叠排除
+    for (let i = 0; i < corridors.length; i++) {
+      const c = corridors[i];
+      const pad = c.half + ROAD_CLEAR_MARGIN;
+      c.x0 = Math.min(c.ax, c.bx) - pad;
+      c.x1 = Math.max(c.ax, c.bx) + pad;
+      c.y0 = Math.min(c.ay, c.by) - pad;
+      c.y1 = Math.max(c.ay, c.by) + pad;
+    }
+    roadCorridorCache = corridors;
+    return corridors;
+  }
+
+  function invalidateRoadCorridors() {
+    roadCorridorCache = null;
+  }
+
+  // 矩形与走廊冲突：返回穿透量最大的走廊 { c, pen }，无冲突返回 null
+  function corridorConflict(x, y, w, h, corridors) {
+    const x1 = x + w;
+    const y1 = y + h;
+    let worst = null;
+    let worstPen = 0;
+    for (let i = 0; i < corridors.length; i++) {
+      const c = corridors[i];
+      if (c.x1 < x || c.x0 > x1 || c.y1 < y || c.y0 > y1) continue;
+      const d = distanceSegmentRect(c.ax, c.ay, c.bx, c.by, x, y, w, h);
+      const pen = c.half + ROAD_CLEAR_MARGIN - d;
+      if (pen > 0 && pen > worstPen) {
+        worstPen = pen;
+        worst = c;
+      }
+    }
+    return worst ? { c: worst, pen: worstPen } : null;
+  }
+
+  // 把矩形递归对半拆成「走廊外」的碎块；每块都 ≥ minSize，拆不动的块直接丢弃。
+  function splitRectOutsideCorridors(x, y, w, h, corridors, minSize, maxDepth) {
+    const min = minSize || MIN_BUILDING_SIZE;
+    const depthLimit = maxDepth == null ? 5 : maxDepth;
+    const out = [];
+    const stack = [{ x, y, w, h, d: 0 }];
+    let guard = 0;
+    while (stack.length && guard++ < 256) {
+      const r = stack.pop();
+      if (!corridorConflict(r.x, r.y, r.w, r.h, corridors)) {
+        if (r.w >= min && r.h >= min) out.push({ x: r.x, y: r.y, w: r.w, h: r.h });
+        continue;
+      }
+      if (r.d >= depthLimit) continue;
+      if (r.w >= r.h) {
+        if (r.w < min * 2) continue;
+        const half = r.w / 2;
+        stack.push({ x: r.x + half, y: r.y, w: r.w - half, h: r.h, d: r.d + 1 });
+        stack.push({ x: r.x, y: r.y, w: half, h: r.h, d: r.d + 1 });
+      } else {
+        if (r.h < min * 2) continue;
+        const half = r.h / 2;
+        stack.push({ x: r.x, y: r.y + half, w: r.w, h: r.h - half, d: r.d + 1 });
+        stack.push({ x: r.x, y: r.y, w: r.w, h: half, d: r.d + 1 });
+      }
+    }
+    return out;
+  }
+
+  // 保持 footprint 尺寸，在附近环形搜索一个完全不压走廊的落点（由近到远）。
+  // 用环形搜索而不是沿法线梯度移动：老城/珠江新城常见「两条平行道路夹一栋楼」，
+  // 只沿法线移动会在两条路之间来回震荡，永远停不下来。
+  function shiftRectOutsideCorridors(rect, corridors, maxShift) {
+    const limit = maxShift == null ? LANDMARK_MAX_SHIFT : maxShift;
+    const w = rect.w;
+    const h = rect.h;
+    const cx = rect.x + w / 2;
+    const cy = rect.y + h / 2;
+    // 首选「背离最近的走廊」的方向（即道路法线方向），环形搜索从该方向开始，
+    // 这样楼体不会因为角度采样顺序被挪到奇怪的一侧。
+    let prefer = 0;
+    const first = corridorConflict(rect.x, rect.y, w, h, corridors);
+    if (first) {
+      const c = first.c;
+      let nx = -(c.by - c.ay);
+      let ny = c.bx - c.ax;
+      const nl = Math.hypot(nx, ny) || 1;
+      nx /= nl;
+      ny /= nl;
+      const proj = (cx - c.ax) * nx + (cy - c.ay) * ny;
+      const side = proj >= 0 ? 1 : -1;
+      prefer = Math.atan2(ny * side, nx * side);
+    }
+    const rings = Math.max(1, Math.ceil(limit));
+    for (let r = 1; r <= rings; r++) {
+      const steps = Math.max(8, Math.min(28, Math.ceil(r * 1.5)));
+      for (let s = 0; s < steps; s++) {
+        const a = prefer + (s / steps) * Math.PI * 2;
+        const x = cx + Math.cos(a) * r - w / 2;
+        const y = cy + Math.sin(a) * r - h / 2;
+        if (!corridorConflict(x, y, w, h, corridors)) {
+          return { x, y, w, h, tag: rect.tag, shift: r };
+        }
+      }
+    }
+    return null;
+  }
+
+  function fitLandmarkCollidersToRoads() {
+    if (!landmarkColliders.length) return;
+    const corridors = getRoadCorridors();
+    const fitted = [];
+    const moved = [];
+    landmarkColliders.forEach(c => {
+      const rect = { x: c.x, y: c.y, w: c.w, h: c.h, tag: c.tag };
+      if (!corridorConflict(rect.x, rect.y, rect.w, rect.h, corridors)) {
+        fitted.push(c);
+        return;
+      }
+      const shift = shiftRectOutsideCorridors(rect, corridors);
+      if (shift) {
+        fitted.push({ x: shift.x, y: shift.y, w: shift.w, h: shift.h, tag: c.tag });
+        moved.push({ tag: c.tag, shift: +shift.shift.toFixed(1) });
+        return;
+      }
+      const pieces = splitRectOutsideCorridors(rect.x, rect.y, rect.w, rect.h, corridors, LANDMARK_MIN_PIECE, 6);
+      if (pieces.length) {
+        pieces.forEach(p => fitted.push({ x: p.x, y: p.y, w: p.w, h: p.h, tag: c.tag }));
+        moved.push({ tag: c.tag, pieces: pieces.length });
+      } else {
+        // 极端兜底：走廊完全覆盖 footprint —— 丢弃以免压路（自检会记录数）
+        moved.push({ tag: c.tag, dropped: true });
+      }
+    });
+    landmarkColliders = fitted;
+    // 记录平移/裁切结果，供 P3 复核（MapSystem.getRoadBuildingOverlaps().landmarkFits）
+    landmarkRoadFitStats = moved;
+  }
+
+  // 自检：所有 collider（建筑 + 地标）与道路走廊（含桥面/引道）零相交。
+  function computeRoadBuildingOverlaps() {
+    const corridors = getRoadCorridors();
+    const all = buildingColliders.concat(landmarkColliders);
+    let count = 0;
+    const details = [];
+    for (let i = 0; i < all.length; i++) {
+      const c = all[i];
+      const hit = corridorConflict(c.x, c.y, c.w, c.h, corridors);
+      if (!hit) continue;
+      count++;
+      if (details.length < 8) {
+        details.push({
+          tag: c.tag,
+          rect: [c.x, c.y, c.w, c.h].map(v => Math.round(v * 10) / 10),
+          corridor: (hit.c.kind || "road") + ":" + (hit.c.name || hit.c.id || ""),
+          penetration: Math.round(hit.pen * 10) / 10
+        });
+      }
+    }
+    roadBuildingOverlapStats = { count, details, corridors: corridors.length, landmarkFits: landmarkRoadFitStats };
+    // P3 复核入口：一次性统计，构建完成后即可读取
+    window.__roadBuildingOverlaps = count;
+    window.__roadBuildingOverlapDetails = details;
+    return roadBuildingOverlapStats;
   }
 
   function pointInsidePark(x, y, extra) {
@@ -4343,9 +5250,14 @@
     const corridors = buildRoadCorridors();
     landmarkColliders = [];
     addLandmarkColliders();
+    // 地标 footprint 同样避让道路走廊（优先保道路；保持 footprint 尺寸优先平移，
+    // 平移不下再裁切），避免 3D 地标体量压在路面上 / 地标阻断路面通行。
+    fitLandmarkCollidersToRoads();
     solidColliders = buildingColliders.concat(landmarkColliders);
     buildCollisionMask(corridors);
     buildNavGrid();
+    // 一次性自检（P3 复核 window.__roadBuildingOverlaps 必须为 0）
+    computeRoadBuildingOverlaps();
   }
 
   // POI 位置在 prepareWorldPositions 中可能被移动到可达点，
@@ -4377,8 +5289,10 @@
       }
     });
     if (!added.length) return;
+    invalidateRoadCorridors();
     buildCollisionMask(buildRoadCorridors());
     buildNavGrid();
+    computeRoadBuildingOverlaps();
     // 画进 2D 底图（groundCanvas 若未建则稍后自动包含；已建则补画）
     const paint = (canvas, scale) => {
       if (!canvas) return;
@@ -4718,6 +5632,13 @@
     walkTimeSeconds,
     getColliders: () => solidColliders,
     getNav: () => nav,
+    // task-18 调试接口：道路走廊（含桥面/引道）、桥头引道、collider×走廊自检
+    getRoadCorridors: () => getRoadCorridors(),
+    getBridgeApproaches: () => bridgeApproaches(),
+    getRoadBuildingOverlaps: () => {
+      const stats = roadBuildingOverlapStats || computeRoadBuildingOverlaps();
+      return { count: stats.count, corridors: stats.corridors, details: stats.details, landmarkFits: stats.landmarkFits };
+    },
     isWater,
     isRiverChannel,
     riverTop,
