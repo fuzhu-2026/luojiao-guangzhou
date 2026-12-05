@@ -1,13 +1,13 @@
 {
-  "root": "D:\\test\\lj_verify",
-  "startedAt": "2026-12-05T14:55:10.544Z",
+  "root": "D:\\test\\bilbiltoy_luojiaoguangzhou",
+  "startedAt": "2026-12-05T16:45:27.185Z",
   "errors": [],
   "checks": [
     {
       "id": "B00",
       "desc": "file:// 打开 index.html 并加载全部脚本",
       "status": "PASS",
-      "detail": "D:\\test\\lj_verify\\index.html"
+      "detail": "D:\\test\\bilbiltoy_luojiaoguangzhou\\index.html"
     },
     {
       "id": "B01",
@@ -19,13 +19,13 @@
       "id": "B02",
       "desc": "WebGL 3D 主视图就绪（View3D ready）",
       "status": "PASS",
-      "detail": "{\"ready\":true,\"yaw\":2.4707963267948965,\"pitch\":0,\"locked\":false,\"interior\":false,\"interiorPoi\":null,\"interiorPos\":{\"x\":0,\"y\":0},\"hotspot\":null}"
+      "detail": "{\"ready\":true,\"yaw\":1.6907963267948964,\"pitch\":0,\"locked\":false,\"interior\":false,\"interiorPoi\":null,\"interiorPos\":{\"x\":0,\"y\":0},\"hotspot\":null}"
     },
     {
       "id": "B03",
       "desc": "按 W 走动（位移 > 0.5 世界单位）",
       "status": "PASS",
-      "detail": "from(1070.0,715.0) to(1072.1,717.6) d=3.36"
+      "detail": "from(1070.0,715.0) to(1073.3,715.4) d=3.36"
     },
     {
       "id": "B04",
@@ -37,19 +37,19 @@
       "id": "B05",
       "desc": "打开手账 → 全图页并渲染 journalMapCanvas",
       "status": "PASS",
-      "detail": "{\"left\":390,\"top\":322.8125,\"width\":780,\"height\":458}"
+      "detail": "{\"left\":390,\"top\":303.8125,\"width\":780,\"height\":458}"
     },
     {
       "id": "B06",
       "desc": "手账全图非空（有水面/墨线/路网，颜色多样性正常）",
       "status": "PASS",
-      "detail": "{\"width\":780,\"height\":458,\"waterishPct\":12.49,\"inkPct\":56.27,\"colors\":670}"
+      "detail": "{\"width\":780,\"height\":458,\"waterishPct\":25.12,\"inkPct\":52.82,\"colors\":712}"
     },
     {
       "id": "B07",
       "desc": "菜单「保存进度」写入 localStorage 存档",
       "status": "PASS",
-      "detail": "{\"keyBytes\":768,\"hasState\":true}"
+      "detail": "{\"keyBytes\":781,\"hasState\":true}"
     },
     {
       "id": "B08",
@@ -61,7 +61,7 @@
       "id": "B09",
       "desc": "读档恢复存档状态（money/day 与保存前一致）",
       "status": "PASS",
-      "detail": "before={\"day\":1,\"money\":457,\"x\":1072.0910337722694,\"y\":717.6350333912964,\"phase\":\"playing\"} after={\"day\":1,\"money\":457,\"x\":1072.0910337722694,\"y\":717.6350333912964,\"phase\":\"playing\"}"
+      "detail": "before={\"day\":1,\"money\":457,\"x\":1073.339411127555,\"y\":715.4026639804371,\"phase\":\"playing\"} after={\"day\":1,\"money\":457,\"x\":1073.339411127555,\"y\":715.4026639804371,\"phase\":\"playing\"}"
     },
     {
       "id": "B10",
@@ -73,7 +73,7 @@
       "id": "B11",
       "desc": "公园前站可进入 3D 地铁站厅（interior mode）",
       "status": "PASS",
-      "detail": "{\"metroEnter\":{\"info\":{\"mode\":true,\"poi\":\"transit_gongyuanqian\",\"pos\":{\"x\":0,\"y\":17.8}},\"state\":{\"ticket\":false,\"entered\":false,\"boarded\":false,\"arrived\":false}},\"metroInfo\":{\"mode\":true,\"poi\":\"transit_gongyuanqian\",\"pos\":{\"x\":0,\"y\":17.8}}}"
+      "detail": "{\"metroEnter\":{\"info\":{\"mode\":false,\"poi\":null,\"pos\":{\"x\":0,\"y\":0}},\"state\":{}},\"metroInfo\":{\"mode\":true,\"poi\":\"transit_gongyuanqian\",\"pos\":{\"x\":0,\"y\":17.8}}}"
     },
     {
       "id": "B12",
@@ -109,7 +109,7 @@
       "id": "B15-shamian",
       "desc": "传送到 沙面（南岸向北隔江看） 旁并截 3D 图（机位相对 2D 地标数据计算）",
       "status": "PASS",
-      "detail": "player=(804.0,1480.0) landmark=(803.8,1400) yaw=-0.00 pitch=0.1"
+      "detail": "player=(804.0,1480.0) landmark=(793.1,1376.7) yaw=-0.11 pitch=0.1"
     },
     {
       "id": "B15-zhenhai",
@@ -151,6 +151,6 @@
     "3d-pazhou 琶洲会展（琶洲大桥上向北岸看）",
     "docs/verify/3d-cbd-night.jpg"
   ],
-  "finishedAt": "2026-12-05T14:56:05.741Z",
+  "finishedAt": "2026-12-05T16:46:20.416Z",
   "ok": true
 }
