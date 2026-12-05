@@ -16,6 +16,7 @@
   const WORLD_H = (D && D.WORLD && D.WORLD.h) || 2200;
   const EYE_HEIGHT = 1.68 * ((D && D.WORLD && D.WORLD.unitsPerMeter) || 2); // 3.36 单位
   const PITCH_LIMIT = 1.45;
+  const SUN_DIST = 600; // 阴影开启时方向光到玩家的距离（< shadow camera far 800）
 
   let canvas = null;
   let renderer = null;
@@ -45,6 +46,8 @@
   let tmpColor = null;
   let tmpMatrix = null;
   let lastFogHex = -1;
+  let shadowFollow = { x: 0, y: 0, z: 0 };  // 阴影开启时方向光锚点 = 玩家 + 昼夜方向 × SUN_DIST
+  let sunDir = { x: 0, y: 1, z: 0 };        // 昼夜光照方向（不含玩家位移的纯方向）
 
   // ---------------------------------------------------------
   // 小工具
@@ -100,14 +103,16 @@
       sun.position.set(600, 900, -400);
       scene.add(sun);
       // 轻量阴影（可选开启）：单方向光 + 1024 小贴图 + 跟随玩家的有限范围
+      // 框 ±200 / far 800：光源每帧锚到玩家 + 昼夜方向 × SUN_DIST(600)，
+      // 保证玩家周边 ±140 地面区域（含对角 ~198）落在 shadow camera 视锥内。
       sun.castShadow = false;
       sun.shadow.mapSize.set(1024, 1024);
-      sun.shadow.camera.left = -140;
-      sun.shadow.camera.right = 140;
-      sun.shadow.camera.top = 140;
-      sun.shadow.camera.bottom = -140;
+      sun.shadow.camera.left = -200;
+      sun.shadow.camera.right = 200;
+      sun.shadow.camera.top = 200;
+      sun.shadow.camera.bottom = -200;
       sun.shadow.camera.near = 10;
-      sun.shadow.camera.far = 700;
+      sun.shadow.camera.far = 800;
       sun.shadow.bias = -0.0006;
       sun.shadow.normalBias = 0.02;
       scene.add(sun.target);
@@ -334,8 +339,8 @@
     u.uSky.value.copy(day).lerp(night, timeInfo ? timeInfo.night : 0);
     const deepDay = new T.Color(0x2a5f5c), deepNight = new T.Color(0x0a1a20);
     u.uDeep.value.copy(deepDay).lerp(deepNight, timeInfo ? timeInfo.night : 0);
-    // 太阳方向跟随方向光
-    if (sun) u.uSunDir.value.copy(sun.position).normalize();
+    // 太阳方向用纯昼夜方向（阴影跟随会平移 sun.position，直接取会混入玩家坐标）
+    if (sun) u.uSunDir.value.set(sunDir.x, sunDir.y, sunDir.z);
   }
 
   // ---------------------------------------------------------
@@ -1501,6 +1506,15 @@
     sun.color.copy(lerpColor(warmth > 0.2 ? 0xffcf9a : 0xfff2d8, 0x8fa5c4, night));
     sun.position.set(600 - night * 900, 900 - night * 500, -400 + night * 700);
 
+    // 记录昼夜光照方向（不含玩家位移的纯方向）：
+    // 水面着色器 uSunDir 与阴影跟随（render 内）都用它，避免直接取被
+    // 平移过的 sun.position 而混入玩家坐标。
+    {
+      const sx = sun.position.x, sy = sun.position.y, sz = sun.position.z;
+      const len = Math.hypot(sx, sy, sz) || 1;
+      sunDir.x = sx / len; sunDir.y = sy / len; sunDir.z = sz / len;
+    }
+
     if (wallMat) wallMat.emissiveIntensity = night * 1.5;
     if (towerNightUniform) towerNightUniform.value = night;
   }
@@ -1575,7 +1589,14 @@
     camera.updateMatrixWorld();
     updatePlayerRig(player, yaw, opts, thirdPerson);
     applyAtmosphere(timeInfo, opts);
+    // 阴影开启时方向光跟随玩家：光照方向保持昼夜设定不变，仅把光源锚到
+    // 玩家上方（玩家 + 昼夜方向 × SUN_DIST），shadow camera（far=800、框 ±200）
+    // 随之罩住玩家周边 ±140 区域。
     if (shadowsOn && sun.castShadow) {
+      shadowFollow.x = player.x + sunDir.x * SUN_DIST;
+      shadowFollow.y = sunDir.y * SUN_DIST;
+      shadowFollow.z = player.y + sunDir.z * SUN_DIST;
+      sun.position.copy(shadowFollow);
       sun.target.position.set(player.x, 0, player.y);
       sun.target.updateMatrixWorld();
     }
@@ -1625,6 +1646,12 @@
     renderer.shadowMap.enabled = shadowsOn;
     renderer.shadowMap.type = T.PCFShadowMap;
     sun.castShadow = shadowsOn;
+    if (!shadowsOn) {
+      // 关闭阴影时恢复昼夜基准光源位（下一帧 applyAtmosphere 会重写），target 归零
+      sun.position.set(600, 900, -400);
+      sun.target.position.set(0, 0, 0);
+      sun.target.updateMatrixWorld();
+    }
     // 切换后需要更新材质以编译阴影采样
     scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
     return shadowsOn;
