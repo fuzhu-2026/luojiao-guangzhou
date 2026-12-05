@@ -1,0 +1,115 @@
+{
+  "root": "D:\\test\\lj_s9",
+  "startedAt": "2026-12-05T16:36:16.032Z",
+  "errors": [],
+  "checks": [
+    {
+      "id": "E2E01",
+      "desc": "file:// 打开 → 开场 → 进入城市（state 就绪）",
+      "status": "PASS",
+      "detail": "{\"day\":1,\"x\":1070,\"y\":715,\"phase\":\"playing\"}"
+    },
+    {
+      "id": "E2E02",
+      "desc": "3D 主视图 / MapSystem 构建完成",
+      "status": "PASS",
+      "detail": "{\"ready\":true,\"yaw\":1.6907963267948964,\"pitch\":0,\"locked\":false,\"interior\":false,\"interiorPoi\":null,\"interiorPos\":{\"x\":0,\"y\":0},\"hotspot\":null}"
+    },
+    {
+      "id": "E2E03",
+      "desc": "W1 广州站→石牌村 toMeters ≈7.89 km（任务面板不再 598 m）",
+      "status": "PASS",
+      "detail": "units=1180 m=7893 步行=88min；任务面板=\"目标约 598 m · 按当前速度约 6 分 39 秒 · 可乘车 · Shift 奔跑\""
+    },
+    {
+      "id": "E2E04",
+      "desc": "W2 广州塔 2D 图标不越过北岸、不压珠江新城",
+      "status": "PASS",
+      "detail": "{\"count\":24,\"towerTop\":1400.3236641221374,\"bank\":1278.8875979112272,\"cbd\":1259.1695067264575,\"beijingW\":48.600000000000136,\"zhongdaW\":15.599999999999909}"
+    },
+    {
+      "id": "E2E05",
+      "desc": "W2 牌坊 2D 图标宽度=可见柱子 collider 跨度（48.6 / 15.6）",
+      "status": "PASS",
+      "detail": "beijing=48.6 zhongda=15.6"
+    },
+    {
+      "id": "E2E06",
+      "desc": "W3 公园湖湖心 isWater 且不可走（越秀/流花/海珠等 5 湖）",
+      "status": "PASS",
+      "detail": "北秀湖:水=true 可走=false | 东秀湖:水=true 可走=false | 南秀湖:水=true 可走=false | 流花湖:水=true 可走=false | 荔湾湖:水=true 可走=false | 海珠湖:水=true 可走=false | 东山湖:水=true 可走=false"
+    },
+    {
+      "id": "E2E07",
+      "desc": "W3 从流花湖岸边向湖心走 1 秒不会走进湖里",
+      "status": "PASS",
+      "detail": "start=(972.9,920.0) end=(972.9,920.0)"
+    },
+    {
+      "id": "E2E08",
+      "desc": "W4 广州站→海心沙 findPath 非 null 且终点在岛上",
+      "status": "PASS",
+      "detail": "15 点 / 1144 单位，终点 (1971,1299)"
+    },
+    {
+      "id": "E2E09",
+      "desc": "W4 海心沙出站落点可走（不是江面/北岸）",
+      "status": "PASS",
+      "detail": "{\"reach\":{\"x\":1970,\"y\":1298},\"isWater\":false}"
+    },
+    {
+      "id": "E2E10",
+      "desc": "W4 海心沙人行桥存在且连通二沙岛—海心沙",
+      "status": "PASS",
+      "detail": "[[1877.1,1300.8],[1915.4,1305]]"
+    },
+    {
+      "id": "E2E11",
+      "desc": "W5 接入巷道全部 ≤60 单位、不跨水",
+      "status": "PASS",
+      "detail": "共 75 条，最长 57.9，超长 0，跨水 0"
+    },
+    {
+      "id": "E2E12",
+      "desc": "W12 浏览器内全部站点/POI 数据坐标可走（数据装配回退生效）",
+      "status": "PASS",
+      "detail": "不可走站=无；POI=无；walkable 回退 14 处"
+    },
+    {
+      "id": "E2E13",
+      "desc": "W8 collider × 道路走廊相交数 = 0",
+      "status": "PASS",
+      "detail": "count=0"
+    },
+    {
+      "id": "E2E14",
+      "desc": "W16 石牌村可走率 r=40 / r=80 ≥65%",
+      "status": "PASS",
+      "detail": "r40=75.7% r80=74.7%"
+    },
+    {
+      "id": "E2E15",
+      "desc": "手账全图点击海心沙可设置目的地（真实寻路 UI 不报错）",
+      "status": "PASS",
+      "detail": "{\"route\":null,\"player\":{\"x\":1970.6,\"y\":1291.1}}"
+    },
+    {
+      "id": "E2E16",
+      "desc": "全程 console.error / pageerror 为 0",
+      "status": "PASS",
+      "detail": ""
+    }
+  ],
+  "shots": [
+    "docs/verify/s9-journal-full.jpg",
+    "docs/verify/s9-journal-tower-cbd.jpg",
+    "docs/verify/s9-journal-liuhua.jpg",
+    "docs/verify/s9-journal-yuexiu.jpg",
+    "docs/verify/s9-journal-haixinsha.jpg",
+    "docs/verify/s9-lake-shore-3d.jpg",
+    "docs/verify/s9-haixinsha-3d.jpg",
+    "docs/verify/s9-final.jpg"
+  ],
+  "finishedAt": "2026-12-05T16:36:40.591Z",
+  "ok": true
+}

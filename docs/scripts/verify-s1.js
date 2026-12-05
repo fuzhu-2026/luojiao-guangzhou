@@ -636,11 +636,19 @@ function main() {
     counts.DISTRICTS === 6 && counts.islands === 4 && counts.channels === 5,
     JSON.stringify(counts));
 
-  const wetLm = D.LANDMARKS.filter(l => M.isWater(l.x, l.y)).map(l => l.id);
-  const wetPark = D.PARKS.filter(p => M.isWater(p.x, p.y)).map(p => p.id);
+  // W3 之后公园湖进 isWater：「湖」类地标与公园中心落在自己的湖面上是设计而不是落水。
+  const wetLm = D.LANDMARKS
+    .filter(l => l.draw !== "lake" && M.isWater(l.x, l.y))
+    .map(l => l.id);
+  const wetPark = D.PARKS
+    .filter(p => M.isWater(p.x, p.y) && !(Array.isArray(p.lakes) && p.lakes.some(lk => {
+      const dx = (p.x - lk.x) / lk.rx, dy = (p.y - lk.y) / lk.ry;
+      return dx * dx + dy * dy <= 1;
+    })))
+    .map(p => p.id);
   const wetPoi = D.POIS.filter(p => M.isWater(p.x, p.y)).map(p => p.id);
   const wetStop = D.TRANSIT_STOPS.filter(s => M.isWater(s.x, s.y)).map(s => s.id);
-  check("E02", "26 地标 / 15 公园 / 136 POI / 99 站全部不在水面（新增航道未造成落水）",
+  check("E02", "地标/公园（排除公园湖本身）/ POI / 站全部不在水面（公园湖进 isWater 后不允许落水）",
     wetLm.length === 0 && wetPark.length === 0 && wetPoi.length === 0 && wetStop.length === 0,
     `落水地标=${wetLm.join(",") || "无"}；公园=${wetPark.join(",") || "无"}；POI=${wetPoi.slice(0, 8).join(",") || "无"}（共${wetPoi.length}）；站点=${wetStop.join(",") || "无"}`);
 
