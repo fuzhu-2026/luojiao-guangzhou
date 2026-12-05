@@ -4761,7 +4761,6 @@
       onMount: (root) => {
         root.querySelector("#jobStart").addEventListener("click", () => {
           if (startDisabled) return;
-          recordJobShift(job);
           closeModal(true);
           if (job.minigame === "delivery") beginDelivery(job);
           else startJobMinigame(job);
@@ -6849,6 +6848,8 @@
     activeMini = null;
     miniToken += 1;
     if (modalOpen) closeModal(true);
+    // 班次计数在工作完成后才入账，中途退出（data-close）不再白耗当日班次
+    recordJobShift(job);
     const pay = Math.max(0, Math.round(((result.pay || 0) * JOB_PAY_MULTIPLIER) / 5) * 5);
     if (!result.skipDuration) advanceGameTime(job.duration);
     if (!state || state.phase !== "playing") return;
