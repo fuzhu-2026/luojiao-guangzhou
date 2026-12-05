@@ -165,7 +165,10 @@
         "}"
       ].join("\n")
     });
-    const sky = new T.Mesh(new T.SphereGeometry(4200, 24, 14), skyMat);
+    // 半径 1200 < 相机 far 1600：原 4200 超出 far 平面，天空球被整体裁剪，
+    // 渐变天空失效只剩雾色背景。球心在世界中心，1200 已覆盖玩家（沿江两岸）
+    // 上方的可见天空；材质 fog:false，不受雾影响。
+    const sky = new T.Mesh(new T.SphereGeometry(1200, 24, 14), skyMat);
     sky.position.set(WORLD_W / 2, 0, WORLD_H / 2);
     sky.renderOrder = -10;
     sky.frustumCulled = false;
