@@ -1,0 +1,263 @@
+{
+  "startedAt": "2026-12-05T16:10:12.911Z",
+  "baseline": "C:\\Users\\X1A0L1_PC\\AppData\\Local\\Temp\\lj-smoke\\s5-perf\\baseline-tree",
+  "current": "D:\\test\\lj_s5",
+  "env": {
+    "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "headless": true,
+    "viewport": [
+      1440,
+      900
+    ]
+  },
+  "capture": {
+    "baseline3d": {
+      "errors": [],
+      "stats": {
+        "calls": 186,
+        "triangles": 500968,
+        "geometries": 455,
+        "textures": 24,
+        "programs": 14,
+        "stationDetailMeshes": 491,
+        "stationSimpleInstances": 220
+      },
+      "pumpError": null
+    },
+    "current3d": {
+      "errors": [],
+      "stats": {
+        "calls": 119,
+        "triangles": 503352,
+        "geometries": 252,
+        "textures": 24,
+        "programs": 14,
+        "stationDetailMeshes": 491,
+        "stationSimpleInstances": 220
+      },
+      "pumpError": null
+    },
+    "baseline2d": {
+      "errors": [],
+      "pumpError": null
+    },
+    "current2d": {
+      "errors": [],
+      "pumpError": null
+    }
+  },
+  "pixelDiff": [
+    {
+      "ok": true,
+      "width": 1440,
+      "height": 900,
+      "totalPixels": 1296000,
+      "diffPixels": 540,
+      "diffRatioPct": 0.0417,
+      "maskedDiffPixels": 0,
+      "maskedAreaPixels": 83700,
+      "diffBBox": {
+        "x0": 35,
+        "y0": 595,
+        "x1": 305,
+        "y1": 819
+      },
+      "maxChannelDiff": 1,
+      "meanChannelDiff": 0.348,
+      "diffImageFile": "docs/perf/shots-verify/diff-3d-city-center.png",
+      "id": "3d-city-center"
+    },
+    {
+      "ok": true,
+      "width": 1440,
+      "height": 900,
+      "totalPixels": 1296000,
+      "diffPixels": 0,
+      "diffRatioPct": 0,
+      "maskedDiffPixels": 0,
+      "maskedAreaPixels": 83700,
+      "diffBBox": null,
+      "maxChannelDiff": 0,
+      "meanChannelDiff": 0,
+      "diffImage": null,
+      "id": "3d-old-town"
+    },
+    {
+      "ok": true,
+      "width": 1440,
+      "height": 900,
+      "totalPixels": 1296000,
+      "diffPixels": 462,
+      "diffRatioPct": 0.0356,
+      "maskedDiffPixels": 0,
+      "maskedAreaPixels": 83700,
+      "diffBBox": {
+        "x0": 32,
+        "y0": 427,
+        "x1": 1282,
+        "y1": 820
+      },
+      "maxChannelDiff": 1,
+      "meanChannelDiff": 0.341,
+      "diffImageFile": "docs/perf/shots-verify/diff-3d-cbd.png",
+      "id": "3d-cbd"
+    },
+    {
+      "ok": true,
+      "width": 1440,
+      "height": 900,
+      "totalPixels": 1296000,
+      "diffPixels": 460,
+      "diffRatioPct": 0.0355,
+      "maskedDiffPixels": 46,
+      "maskedAreaPixels": 83700,
+      "diffBBox": {
+        "x0": 0,
+        "y0": 8,
+        "x1": 1438,
+        "y1": 893
+      },
+      "maxChannelDiff": 1,
+      "meanChannelDiff": 0.376,
+      "diffImageFile": "docs/perf/shots-verify/diff-2d-city-center.png",
+      "id": "2d-city-center"
+    },
+    {
+      "ok": true,
+      "width": 1440,
+      "height": 900,
+      "totalPixels": 1296000,
+      "diffPixels": 1255,
+      "diffRatioPct": 0.0968,
+      "maskedDiffPixels": 0,
+      "maskedAreaPixels": 83700,
+      "diffBBox": {
+        "x0": 3,
+        "y0": 20,
+        "x1": 1425,
+        "y1": 899
+      },
+      "maxChannelDiff": 1,
+      "meanChannelDiff": 0.344,
+      "diffImageFile": "docs/perf/shots-verify/diff-2d-old-town.png",
+      "id": "2d-old-town"
+    },
+    {
+      "ok": true,
+      "width": 1440,
+      "height": 900,
+      "totalPixels": 1296000,
+      "diffPixels": 330,
+      "diffRatioPct": 0.0255,
+      "maskedDiffPixels": 24,
+      "maskedAreaPixels": 83700,
+      "diffBBox": {
+        "x0": 113,
+        "y0": 36,
+        "x1": 1426,
+        "y1": 899
+      },
+      "maxChannelDiff": 1,
+      "meanChannelDiff": 0.369,
+      "diffImageFile": "docs/perf/shots-verify/diff-2d-cbd.png",
+      "id": "2d-cbd"
+    },
+    {
+      "ok": true,
+      "width": 1440,
+      "height": 900,
+      "totalPixels": 1296000,
+      "diffPixels": 16019,
+      "diffRatioPct": 1.236,
+      "maskedDiffPixels": 207,
+      "maskedAreaPixels": 83700,
+      "diffBBox": {
+        "x0": 33,
+        "y0": 0,
+        "x1": 1439,
+        "y1": 899
+      },
+      "maxChannelDiff": 1,
+      "meanChannelDiff": 0.372,
+      "diffImageFile": "docs/perf/shots-verify/diff-2d-cbd-night.png",
+      "id": "2d-cbd-night"
+    }
+  ],
+  "hudDom": {
+    "baselineLen": 5923,
+    "currentLen": 5923,
+    "identical": true,
+    "baselineSample": "\n      <div class=\"hud-top-left\">\n        <div class=\"brand-chip\">落脚<span>广州</span></div>\n        <div class=\"clock-card paper-panel\">\n          <div class=\"clock-main\">\n            <div class=\"day-weather\">\n              <span id=\"clockDay\">第 1 天</span>\n              <span class=\"dot\">·</span>\n              <span id=\"clockWeather\" title=\"晴 · 29°C\">晴</span>\n            </div>\n            <div id=\"",
+    "currentSample": "\n      <div class=\"hud-top-left\">\n        <div class=\"brand-chip\">落脚<span>广州</span></div>\n        <div class=\"clock-card paper-panel\">\n          <div class=\"clock-main\">\n            <div class=\"day-weather\">\n              <span id=\"clockDay\">第 1 天</span>\n              <span class=\"dot\">·</span>\n              <span id=\"clockWeather\" title=\"晴 · 29°C\">晴</span>\n            </div>\n            <div id=\"",
+    "baselinePlayer": {
+      "x": 2029,
+      "y": 1240
+    },
+    "currentPlayer": {
+      "x": 2029,
+      "y": 1240
+    },
+    "baselineMinute": 480,
+    "currentMinute": 480
+  },
+  "flows": {
+    "checks": {
+      "ready": true,
+      "journal": {
+        "ok": true,
+        "canvasW": 780,
+        "canvasH": 458,
+        "pointerMoves": 30,
+        "syncMs": 1.7,
+        "rendersDuringDrag": 1
+      },
+      "dialogue": {
+        "open": true,
+        "optionCount": 3,
+        "textLen": 33
+      },
+      "metroHall": {
+        "interior": {
+          "mode": true,
+          "poi": "transit_gongyuanqian",
+          "pos": {
+            "x": 0,
+            "y": 17.8
+          }
+        },
+        "metro": {
+          "ticket": false,
+          "entered": false,
+          "boarded": false,
+          "arrived": false
+        }
+      },
+      "metroLeft": {
+        "mode": false,
+        "poi": null,
+        "pos": {
+          "x": 0,
+          "y": 17.8
+        }
+      },
+      "hudConsistency": {
+        "money": true,
+        "hp": true,
+        "clockTime": true,
+        "district": true
+      }
+    },
+    "errors": []
+  },
+  "errors": [],
+  "finishedAt": "2026-12-05T16:10:59.303Z",
+  "summary": {
+    "pixelPairs": 7,
+    "pixelPairsIdentical": 1,
+    "pixelPairsOk": 7,
+    "hudIdentical": true,
+    "flowErrors": 0,
+    "captureErrors": 0,
+    "fatalErrors": 0
+  }
+}

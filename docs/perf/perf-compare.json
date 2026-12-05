@@ -1,0 +1,205 @@
+{
+  "startedAt": "2026-12-05T16:07:46.236Z",
+  "current": "D:\\test\\lj_s5",
+  "baseline": "C:\\Users\\X1A0L1_PC\\AppData\\Local\\Temp\\lj-smoke\\s5-perf\\baseline-tree",
+  "env": {
+    "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "headless": true,
+    "viewport": [
+      1440,
+      900
+    ],
+    "seconds": 8,
+    "rounds": 2
+  },
+  "positions": [
+    {
+      "id": "city-center",
+      "name": "城中心·北京路",
+      "baseline": {
+        "fps": 164,
+        "medianFrameMs": 6.1,
+        "appMsPerFrame": 4.53,
+        "view3dMsPerFrame": 4.13,
+        "glRenderMsPerFrame": 3.04,
+        "crowdMsPerFrame": 0.93,
+        "calls": 154,
+        "triangles": 501166,
+        "geometries": 471,
+        "textures": 24,
+        "sceneObjects": 1467,
+        "domTextWrites": 1249,
+        "attrMutations": 2018,
+        "canvasGradients": 2630
+      },
+      "current": {
+        "fps": 165.1,
+        "medianFrameMs": 6.1,
+        "appMsPerFrame": 2.36,
+        "view3dMsPerFrame": 1.99,
+        "glRenderMsPerFrame": 1.51,
+        "crowdMsPerFrame": 0.76,
+        "calls": 110,
+        "triangles": 503814,
+        "geometries": 258,
+        "textures": 24,
+        "sceneObjects": 1214,
+        "domTextWrites": 92,
+        "attrMutations": 1483,
+        "canvasGradients": 2644
+      },
+      "changePct": {
+        "fps": 0.7,
+        "appMsPerFrame": -47.9,
+        "view3dMsPerFrame": -51.8,
+        "glRenderMsPerFrame": -50.3,
+        "crowdMsPerFrame": -18.3,
+        "calls": -28.6,
+        "triangles": 0.5,
+        "geometries": -45.2,
+        "sceneObjects": -17.2,
+        "domTextWrites": -92.6,
+        "attrMutations": -26.5,
+        "canvasGradients": 0.5
+      }
+    },
+    {
+      "id": "old-town",
+      "name": "老城·上下九",
+      "baseline": {
+        "fps": 147.6,
+        "medianFrameMs": 6.1,
+        "appMsPerFrame": 5.11,
+        "view3dMsPerFrame": 4.6,
+        "glRenderMsPerFrame": 3.52,
+        "crowdMsPerFrame": 0.94,
+        "calls": 244,
+        "triangles": 503676,
+        "geometries": 471,
+        "textures": 24,
+        "sceneObjects": 1467,
+        "domTextWrites": 2431,
+        "attrMutations": 1887,
+        "canvasGradients": 2366
+      },
+      "current": {
+        "fps": 165.1,
+        "medianFrameMs": 6.1,
+        "appMsPerFrame": 2.91,
+        "view3dMsPerFrame": 2.48,
+        "glRenderMsPerFrame": 2.03,
+        "crowdMsPerFrame": 0.73,
+        "calls": 168,
+        "triangles": 505856,
+        "geometries": 258,
+        "textures": 24,
+        "sceneObjects": 1214,
+        "domTextWrites": 1414,
+        "attrMutations": 1486,
+        "canvasGradients": 2644
+      },
+      "changePct": {
+        "fps": 11.9,
+        "appMsPerFrame": -43.1,
+        "view3dMsPerFrame": -46.1,
+        "glRenderMsPerFrame": -42.3,
+        "crowdMsPerFrame": -22.3,
+        "calls": -31.1,
+        "triangles": 0.4,
+        "geometries": -45.2,
+        "sceneObjects": -17.2,
+        "domTextWrites": -41.8,
+        "attrMutations": -21.3,
+        "canvasGradients": 11.7
+      }
+    },
+    {
+      "id": "cbd",
+      "name": "珠江新城·花城广场",
+      "baseline": {
+        "fps": 151.7,
+        "medianFrameMs": 6.1,
+        "appMsPerFrame": 5.09,
+        "view3dMsPerFrame": 4.59,
+        "glRenderMsPerFrame": 3.43,
+        "crowdMsPerFrame": 1,
+        "calls": 186,
+        "triangles": 500968,
+        "geometries": 471,
+        "textures": 24,
+        "sceneObjects": 1467,
+        "domTextWrites": 2371,
+        "attrMutations": 1909,
+        "canvasGradients": 3648
+      },
+      "current": {
+        "fps": 165.1,
+        "medianFrameMs": 6.1,
+        "appMsPerFrame": 2.76,
+        "view3dMsPerFrame": 2.31,
+        "glRenderMsPerFrame": 1.81,
+        "crowdMsPerFrame": 0.8,
+        "calls": 119,
+        "triangles": 503352,
+        "geometries": 258,
+        "textures": 24,
+        "sceneObjects": 1214,
+        "domTextWrites": 1414,
+        "attrMutations": 1486,
+        "canvasGradients": 3966
+      },
+      "changePct": {
+        "fps": 8.8,
+        "appMsPerFrame": -45.8,
+        "view3dMsPerFrame": -49.7,
+        "glRenderMsPerFrame": -47.2,
+        "crowdMsPerFrame": -20,
+        "calls": -36,
+        "triangles": 0.5,
+        "geometries": -45.2,
+        "sceneObjects": -17.2,
+        "domTextWrites": -40.4,
+        "attrMutations": -22.2,
+        "canvasGradients": 8.7
+      }
+    }
+  ],
+  "hud": {
+    "baseline": {
+      "domTextWritesPerSec": 145.8,
+      "attrMutationsPerSec": 239.8,
+      "drawMinimapCalls": 77,
+      "gradientsPerSec": 321
+    },
+    "current": {
+      "domTextWritesPerSec": 0,
+      "attrMutationsPerSec": 171.3,
+      "drawMinimapCalls": 77,
+      "gradientsPerSec": 304
+    }
+  },
+  "cpu2d": {
+    "drawWorldDay": {
+      "baseline": 0.4,
+      "current": 0.4,
+      "changePct": 0
+    },
+    "drawWorldNight": {
+      "baseline": 0.3,
+      "current": 0.3,
+      "changePct": 0
+    },
+    "drawNightGlow": {
+      "baseline": 0.2,
+      "current": 0.1,
+      "changePct": -50
+    },
+    "drawMinimap": {
+      "baseline": 0,
+      "current": 0,
+      "changePct": null
+    }
+  },
+  "errors": [],
+  "finishedAt": "2026-12-05T16:10:04.600Z"
+}
