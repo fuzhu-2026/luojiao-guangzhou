@@ -3873,6 +3873,8 @@
     routeMesh = new T.Mesh(geo, routeMat);
     routeMesh.frustumCulled = false;
     scene.add(routeMesh);
+    // scene.autoUpdate=false（静态矩阵已烘焙）后新增对象需手动初始化矩阵
+    routeMesh.updateMatrixWorld(true);
   }
 
   // ---------------------------------------------------------
@@ -3905,6 +3907,9 @@
     const frameMat = new T.MeshLambertMaterial({ color: 0x6d5a42 });
     const doorMat = new T.MeshLambertMaterial({ color: 0x2a3330 });
     const awningMat = new T.MeshLambertMaterial({ color: 0xa45f45 });
+    // 全城可进入建筑的门（门板 + 门框 + 雨棚 × 约 40 处）原本是 120 个独立 Mesh。
+    // 统一挂到一个临时 Group，构建完成后合并成 1 个顶点色 Mesh（draw call 120→1）。
+    const doorRoot = new T.Group();
     (D.POIS || []).forEach(poi => {
       const enterable = poi.kind === "shop" || poi.kind === "home" || poi.kind === "charity" || poi.kind === "final" ||
         (poi.kind === "job" && ["teahouse", "delivery", "sorting", "expo"].indexOf(poi.jobId) >= 0);
@@ -3937,8 +3942,106 @@
       const ey = cy - Math.cos(ang) * (rect.h / 2 + 0.2);
       g.position.set(ex, 0, ey);
       g.rotation.y = ang;
-      scene.add(g);
+      doorRoot.add(g);
     });
+    if (doorRoot.children.length) {
+      scene.add(doorRoot);
+      const merged = mergeStaticMeshes(doorRoot, "doors");
+      if (merged) doorRoot.add(merged);
+      pruneEmptyGroups(doorRoot);
+    }
+  }
+
+  // ---------------------------------------------------------
+  // 静态小物件合并（draw call 优化）
+  // 把一组「不透明、无贴图、MeshLambertMaterial」的静态 Mesh 按世界矩阵烘焙成
+  // 1 个顶点色几何：Lambert 漫反射 = material.color × vertexColor，视觉等价；
+  // 每个原 Mesh 各自的几何/材质/一次 draw call 合并为 1 次。
+  // 对全城散布的 POI 小物件（Props3D）与可进入门（buildDoors）收益最大。
+  // 带贴图（招牌）/透明/非 Lambert 的 Mesh 不参与，原样保留。
+  // ---------------------------------------------------------
+  function mergeStaticMeshes(root, label) {
+    if (!root) return null;
+    root.updateMatrixWorld(true);
+    const list = [];
+    root.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh) return;
+      const mat = o.material;
+      if (!mat || Array.isArray(mat) || !mat.isMeshLambertMaterial) return;
+      if (mat.map || mat.transparent || mat.opacity < 0.999) return;
+      if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      list.push(o);
+    });
+    if (list.length < 2) return null;
+    const pos = [], nor = [], col = [], idxOut = [];
+    const v = new T.Vector3(), nv = new T.Vector3(), nmat = new T.Matrix3();
+    let triCount = 0;
+    for (let m = 0; m < list.length; m++) {
+      const o = list[m];
+      const geo = o.geometry;
+      const p = geo.attributes.position;
+      const n = geo.attributes.normal;
+      const idx = geo.index;
+      const c = o.material.color || tmpColor.setRGB(1, 1, 1);
+      nmat.getNormalMatrix(o.matrixWorld);
+      const base = pos.length / 3;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+        pos.push(v.x, v.y, v.z);
+        if (n) { nv.fromBufferAttribute(n, i).applyMatrix3(nmat).normalize(); nor.push(nv.x, nv.y, nv.z); }
+        else nor.push(0, 1, 0);
+        col.push(c.r, c.g, c.b);
+      }
+      if (idx) {
+        for (let i = 0; i < idx.count; i++) idxOut.push(base + idx.getX(i));
+        triCount += idx.count / 3;
+      } else {
+        for (let i = 0; i < p.count; i++) idxOut.push(base + i);
+        triCount += p.count / 3;
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.BufferAttribute(new Float32Array(pos), 3));
+    geo.setAttribute("normal", new T.BufferAttribute(new Float32Array(nor), 3));
+    geo.setAttribute("color", new T.BufferAttribute(new Float32Array(col), 3));
+    geo.setIndex(idxOut);
+    const mesh = new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true }));
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    mesh.name = "merged:" + (label || "static");
+    mesh.userData.mergedCount = list.length;
+    mesh.userData.mergedTris = Math.round(triCount);
+    for (let m = 0; m < list.length; m++) {
+      const o = list[m];
+      if (o.parent) o.parent.remove(o);
+    }
+    return mesh;
+  }
+
+  // 合并后清掉被掏空的 Group 节点（减少场景遍历/绘制递归开销）
+  function pruneEmptyGroups(root) {
+    if (!root) return;
+    for (let pass = 0; pass < 5; pass++) {
+      const empties = [];
+      const walk = (o) => {
+        if (o !== root && o.isGroup && o.children.length === 0) { empties.push(o); return; }
+        for (let i = 0; i < o.children.length; i++) walk(o.children[i]);
+      };
+      walk(root);
+      if (!empties.length) return;
+      for (let i = 0; i < empties.length; i++) {
+        if (empties[i].parent) empties[i].parent.remove(empties[i]);
+      }
+    }
+  }
+
+  // 构建期加入场景的静态 Group（Props3D 返回一个 Group）合并入口
+  function mergePropsGroup(root) {
+    if (!root) return null;
+    const merged = mergeStaticMeshes(root, "props");
+    if (merged) root.add(merged);
+    pruneEmptyGroups(root);
+    return merged;
   }
 
   // ---------------------------------------------------------
@@ -3957,8 +4060,36 @@
         debugGroup.add(line);
       });
       scene.add(debugGroup);
+      debugGroup.updateMatrixWorld(true);
     }
     if (debugGroup) debugGroup.visible = !!on;
+  }
+
+  // ---------------------------------------------------------
+  // 动态根对象（scene.autoUpdate=false 后每帧手动更新它们的矩阵）
+  // ---------------------------------------------------------
+  const npcRoots = [];       // Npcs3D 的人形 Group（转身/摆臂，需要逐帧矩阵）
+  let playerRigGroup = null; // 第一/三人称玩家模型
+  let sceneMatricesBaked = false;
+
+  function bakeStaticMatrices() {
+    if (!scene) return;
+    // 静态对象矩阵一次性烘焙，之后 renderer.render 不再整场景 updateMatrixWorld。
+    scene.updateMatrixWorld(true);
+    scene.autoUpdate = false;
+    sceneMatricesBaked = true;
+  }
+
+  function updateDynamicMatrices() {
+    if (!sceneMatricesBaked) return;
+    if (camera) camera.updateMatrixWorld();
+    if (playerRigGroup) playerRigGroup.updateMatrixWorld();
+    if (beaconGroup) beaconGroup.updateMatrixWorld();
+    if (sun) {
+      sun.updateMatrixWorld();
+      if (shadowsOn && sun.target) sun.target.updateMatrixWorld();
+    }
+    for (let i = 0; i < npcRoots.length; i++) npcRoots[i].updateMatrixWorld();
   }
 
   function build() {
@@ -3973,11 +4104,29 @@
       buildStations();
       buildDoors();
       buildBeacons();
-      if (window.Props3D) Props3D.build(scene);
-      if (window.Npcs3D) Npcs3D.build(scene);
+      // POI 小物件：Props3D 只向 scene 追加一个 Group；把其中不透明小 Mesh
+      // 合并成 1 个顶点色 Mesh（draw call 数量级下降，见 mergeStaticMeshes 注释）。
+      if (window.Props3D) {
+        const propsBefore = scene.children.length;
+        Props3D.build(scene);
+        for (let i = propsBefore; i < scene.children.length; i++) {
+          mergePropsGroup(scene.children[i]);
+        }
+      }
+      if (window.Npcs3D) {
+        const npcBefore = scene.children.length;
+        Npcs3D.build(scene);
+        for (let i = npcBefore; i < scene.children.length; i++) {
+          const o = scene.children[i];
+          if (o && o.type === "Group" && o.userData && o.userData.def) npcRoots.push(o);
+        }
+      }
       if (window.Crowd3D) Crowd3D.build(scene, (window.LuoJiao && window.LuoJiao.state) ? window.LuoJiao.state.player : null);
       buildPlayerBody();
+      playerRigGroup = playerRig ? playerRig.group : null;
       if (/[?&]debug=col/.test(location.search)) setCollisionDebug(true);
+      // 静态场景矩阵一次烘焙；之后每帧只更新动态根（render 内 updateDynamicMatrices）。
+      bakeStaticMatrices();
       built = true;
       return true;
     } catch (err) {
@@ -4103,6 +4252,33 @@
     r.pack.visible = !fp;
   }
 
+  // 人流/车流更新节流（30Hz）：Crowd3D.update 每帧要做 300 行人 + 120 车
+  // 的实例矩阵写入与可通行判定（world.js 碰撞查询），是本帧较大的 CPU 项。
+  // 行人/车辆为纯装饰、不参与碰撞，按 30Hz 更新并把累计 dt 传入，
+  // 移动速度不变，只有背景人流动画的采样率从帧率降到 30Hz。
+  const CROWD_UPDATE_HZ = 30;
+  let crowdAccum = 0;
+  let crowdNight = -1;
+  let crowdRain = null;
+  let crowdUpdated = false;
+
+  function updateCrowd(dt, player, tSec, timeInfo, opts) {
+    if (!window.Crowd3D) return;
+    const night = timeInfo ? timeInfo.night : 0;
+    const rain = !!opts && opts.weather === "rain";
+    // 密度只在昼夜/下雨状态变化时下发（原实现每帧调用）
+    if (night !== crowdNight || rain !== crowdRain) {
+      Crowd3D.setDensity(night, rain);
+      crowdNight = night; crowdRain = rain;
+    }
+    crowdAccum += dt;
+    if (!crowdUpdated || crowdAccum >= 1 / CROWD_UPDATE_HZ) {
+      Crowd3D.update(crowdAccum, player, tSec);
+      crowdAccum = 0;
+      crowdUpdated = true;
+    }
+  }
+
   function render(player, yaw, pitch, timeInfo, opts) {
     if (!ready || !built || !player) return;
     opts = opts || {};
@@ -4141,11 +4317,11 @@
     const tSec = performance.now() / 1000;
     updateWater(dt, timeInfo, opts);
     if (gridMatRef && gridMatRef.userData.shader) gridMatRef.userData.shader.uniforms.uTime.value = tSec;
-    if (window.Crowd3D) {
-      Crowd3D.setDensity(timeInfo ? timeInfo.night : 0, opts.weather === "rain");
-      Crowd3D.update(dt, player, tSec);
-    }
+    updateCrowd(dt, player, tSec, timeInfo, opts);
     if (window.Npcs3D) Npcs3D.update(player, tSec);
+    // scene.autoUpdate=false：只更新会动的对象矩阵（玩家/NPC/光柱/太阳/相机），
+    // 跳过 renderer 每次 render 的整场景 updateMatrixWorld 遍历。
+    updateDynamicMatrices();
     try {
       renderer.render(scene, camera);
     } catch (err) {
