@@ -1,0 +1,9 @@
+{
+  "stationOk": {
+    "transit_wuyangcun": false,
+    "transit_huacheng": false,
+    "transit_wenhua": false,
+    "transit_gongyuanqian": false
+  },
+  "consoleIssues": []
+}
