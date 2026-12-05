@@ -679,6 +679,8 @@
     interiorWalkPhase = 0;
     viewYaw = 0; // 进门朝屋内（-Z）；门在 +Z 身后
     viewPitch = 0;
+    jumpY = 0; jumpVy = 0; airborne = false;
+    crouchToggle = false; crouchHeld = false; syncCrouchBtn();
     cancelWalk();
     movePath = [];
     if (fpActive()) View3D.setRoute([]);
@@ -3629,6 +3631,8 @@
             <div class="help-block wide">
               <h4><svg><use href="#i-work"/></svg>键位</h4>
               <div class="key-row"><span>步行（固定 1.5 m/s）</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
+              <div class="key-row"><span>奔跑（约 3.6 m/s，耗体力）</span><span><kbd>Shift</kbd> 或双击 <kbd>W</kbd></span></div>
+              <div class="key-row"><span>跳跃 / 蹲下（蹲下慢走）</span><span><kbd>空格</kbd><kbd>C</kbd> 或按住 <kbd>Ctrl</kbd></span></div>
               <div class="key-row"><span>交谈 / 互动 / 进站 / 上工</span><span><kbd>E</kbd></span></div>
               <div class="key-row"><span>城市手账（任务、见闻、全图）</span><span><kbd>M</kbd></span></div>
               <div class="key-row"><span>行囊 / 指南 / 菜单</span><span><kbd>B</kbd><kbd>H</kbd><kbd>Esc</kbd></span></div>
