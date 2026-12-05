@@ -367,6 +367,8 @@
     merged.hunger = clamp(Number(merged.hunger) || 0, 0, 100);
     merged.stamina = clamp(Number(merged.stamina) || 0, 0, 100);
     if (merged.activeDelivery && !Array.isArray(merged.activeDelivery.stops)) merged.activeDelivery = null;
+    // 病症 id 白名单校验：坏档的非法 id 会让 HUD 读 D.ILLNESSES[id] 抛 TypeError
+    if (merged.illness && !D.ILLNESSES[merged.illness && merged.illness.id]) merged.illness = null;
     return merged;
   }
 
@@ -2117,7 +2119,8 @@
       return;
     }
     const ad = state.activeDelivery;
-    const remaining = Math.max(0, Math.ceil(ad.deadline - state.minuteOfDay));
+    // 用 remainingDeliveryMinutes（基于 deadlineAbs），旧字段 ad.deadline 已不存在，会显示 NaN
+    const remaining = Math.max(0, Math.ceil(remainingDeliveryMinutes(ad)));
     const next = ad.stops.find(s => !s.done);
     dom.deliveryHud.classList.remove("is-hidden");
     dom.deliveryTime.textContent = `${remaining} 分钟`;
@@ -4469,9 +4472,11 @@
       const lineObjects = lines.map(id => TRANSIT_LINE_BY_ID[id]).filter(Boolean);
       const waitMin = net.mode.waitMin;
       const minutes = Math.max(3, Math.ceil(waitMin + entry.dist));
-      let fare;
-      if (modeId === "bus") fare = 2 * Math.max(1, lineObjects.length);
-      else fare = 2 + Math.min(4, Math.floor(meters / 300));
+      // 票价由 TRANSIT_MODES 票价参数驱动：起步价 + 按公里跳价；fareStep 为 0（公交）即 baseFare 一口价
+      const km = meters / 1000;
+      const fare = (net.mode.fareStep > 0 && net.mode.fareKm > 0)
+        ? net.mode.baseFare + Math.floor(km / net.mode.fareKm) * net.mode.fareStep
+        : net.mode.baseFare;
       const fromIndex = starts[0];
       const startingLine = net.states[fromIndex].lineId;
       // If a state from a different starting line was chosen, the path's first
@@ -4593,6 +4598,15 @@
     if (state.money < route.fare) {
       showToast("车费不够", "先想办法赚一点。", "info");
       return;
+    }
+    // 跑腿有单时先确认转场时间不会吃掉交付剩余时间（转场期间 isWorldActive 为 false，玩家无预警）
+    if (state.activeDelivery) {
+      const buffer = 15;
+      const remaining = remainingDeliveryMinutes(state.activeDelivery);
+      if (remaining <= route.minutes + buffer) {
+        showToast("赶不上交单", `坐这班车要 ${route.minutes} 分钟，跑腿单只剩 ${Math.max(0, Math.ceil(remaining))} 分钟，别冒这个险。`, "info");
+        return;
+      }
     }
     if (transitioning) return;
     const fromName = stop.name;
@@ -4751,7 +4765,6 @@
       onMount: (root) => {
         root.querySelector("#jobStart").addEventListener("click", () => {
           if (startDisabled) return;
-          recordJobShift(job);
           closeModal(true);
           if (job.minigame === "delivery") beginDelivery(job);
           else startJobMinigame(job);
@@ -6839,6 +6852,8 @@
     activeMini = null;
     miniToken += 1;
     if (modalOpen) closeModal(true);
+    // 班次计数在工作完成后才入账，中途退出（data-close）不再白耗当日班次
+    recordJobShift(job);
     const pay = Math.max(0, Math.round(((result.pay || 0) * JOB_PAY_MULTIPLIER) / 5) * 5);
     if (!result.skipDuration) advanceGameTime(job.duration);
     if (!state || state.phase !== "playing") return;
@@ -7632,7 +7647,18 @@
     metroState: () => (window.Interior3D ? Interior3D.getMetroState() : {}),
     interiorInfo: () => ({ mode: interiorMode, poi: interiorPoi ? interiorPoi.id : null, pos: { x: interiorPos.x, y: interiorPos.y } }),
     setRunToggle: (v) => { runToggle = !!v; },
-    step: (t) => loop(t),
+    // 纯步进：不经过自注册 rAF 的 loop，避免每次调用裂变出一条并发主循环
+    step: (t) => {
+      const now = typeof t === "number" ? t : performance.now();
+      if (!gameStarted || !worldVisible) { lastFrame = now; return; }
+      const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+      lastFrame = now;
+      M.updateAmbient(dt);
+      if (isWorldActive()) updateGame(dt);
+      updateCamera(dt);
+      drawScene(now);
+      lastFrameDt = dt;
+    },
     look: (dx, dy) => applyLook(dx, dy),
     openPoi: (id) => { const p = POI_BY_ID[id]; if (p) handlePoi(p); },
     beginNewGame,
