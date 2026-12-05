@@ -1,0 +1,764 @@
+{
+  "world": {
+    "w": 3200,
+    "h": 2200,
+    "unitsPerMeter": 2,
+    "walkSpeedMps": 1.5,
+    "playerRadius": 0.8
+  },
+  "unitsPerMeter": 2,
+  "start": {
+    "x": 1070,
+    "y": 715,
+    "yaw": 0.8999999999999999
+  },
+  "spawnInfo": {
+    "walkable": true,
+    "water": false,
+    "nearWalk": {
+      "x": 1070,
+      "y": 715
+    }
+  },
+  "eyeHeight": 3.36,
+  "view3dStats": {
+    "calls": 323,
+    "triangles": 514766,
+    "geometries": 179,
+    "textures": 14,
+    "programs": 14,
+    "stationDetailMeshes": 491,
+    "stationSimpleInstances": 220
+  },
+  "shadowsEnabled": false,
+  "bridgeCount": 8,
+  "landmarkCount": 26,
+  "landmarks": [
+    {
+      "id": "station",
+      "name": "广州站",
+      "x": 1064.1,
+      "y": 701.7,
+      "footprint": {
+        "w": 22.4,
+        "h": 13.5
+      },
+      "draw": "station"
+    },
+    {
+      "id": "liuhua-lake",
+      "name": "流花湖公园",
+      "x": 926.3,
+      "y": 925,
+      "footprint": null,
+      "draw": "lake"
+    },
+    {
+      "id": "chen-clan",
+      "name": "陈家祠",
+      "x": 862,
+      "y": 1086.7,
+      "footprint": {
+        "w": 17.9,
+        "h": 9
+      },
+      "draw": "ancestral"
+    },
+    {
+      "id": "yuexiu-park",
+      "name": "越秀公园 · 五羊石像",
+      "x": 1102.4,
+      "y": 866.7,
+      "footprint": {
+        "w": 9,
+        "h": 6
+      },
+      "draw": "fiveRams"
+    },
+    {
+      "id": "zhongshan-hall",
+      "name": "中山纪念堂",
+      "x": 1145.3,
+      "y": 1020,
+      "footprint": {
+        "w": 12,
+        "h": 9
+      },
+      "draw": "hall"
+    },
+    {
+      "id": "shangxiajiu",
+      "name": "上下九 · 骑楼街",
+      "x": 773.2,
+      "y": 1241.7,
+      "footprint": {
+        "w": 29.9,
+        "h": 3
+      },
+      "draw": "arcade"
+    },
+    {
+      "id": "yongqing",
+      "name": "永庆坊",
+      "x": 742.6,
+      "y": 1266.7,
+      "footprint": {
+        "w": 17.9,
+        "h": 12
+      },
+      "draw": "alley"
+    },
+    {
+      "id": "beijing-road",
+      "name": "北京路",
+      "x": 1171.3,
+      "y": 1183.3,
+      "footprint": {
+        "w": 3.6,
+        "h": 9
+      },
+      "draw": "arch"
+    },
+    {
+      "id": "shamian",
+      "name": "沙面岛",
+      "x": 803.8,
+      "y": 1400,
+      "footprint": {
+        "w": 38.9,
+        "h": 9
+      },
+      "draw": "shamian"
+    },
+    {
+      "id": "cbd",
+      "name": "珠江新城",
+      "x": 2036.4,
+      "y": 1250,
+      "footprint": {
+        "w": 38.9,
+        "h": 12
+      },
+      "draw": "cbd"
+    },
+    {
+      "id": "tianhe-stadium",
+      "name": "天河体育中心",
+      "x": 2059.3,
+      "y": 891.7,
+      "footprint": {
+        "w": 44.9,
+        "h": 29.9
+      },
+      "draw": "stadium"
+    },
+    {
+      "id": "shipai",
+      "name": "石牌村",
+      "x": 2212.4,
+      "y": 975,
+      "footprint": {
+        "w": 38.9,
+        "h": 23.9
+      },
+      "draw": "village"
+    },
+    {
+      "id": "huacheng",
+      "name": "花城广场",
+      "x": 2028.7,
+      "y": 1225,
+      "footprint": {
+        "w": 29.9,
+        "h": 20.9
+      },
+      "draw": "plaza"
+    },
+    {
+      "id": "canton-tower",
+      "name": "广州塔",
+      "x": 2059.3,
+      "y": 1420,
+      "footprint": {
+        "w": 6,
+        "h": 6
+      },
+      "draw": "tower"
+    },
+    {
+      "id": "pazhou",
+      "name": "琶洲 · 广交会展馆",
+      "x": 2740.7,
+      "y": 1500,
+      "footprint": {
+        "w": 44.9,
+        "h": 17.9
+      },
+      "draw": "expo"
+    },
+    {
+      "id": "zhongda",
+      "name": "中山大学北门",
+      "x": 1661.2,
+      "y": 1450,
+      "footprint": {
+        "w": 15,
+        "h": 4.5
+      },
+      "draw": "gate"
+    },
+    {
+      "id": "baiyun",
+      "name": "白云山",
+      "x": 1623,
+      "y": 233.3,
+      "footprint": null,
+      "draw": "mountain"
+    },
+    {
+      "id": "zhenhai",
+      "name": "镇海楼",
+      "x": 1125.4,
+      "y": 758.3,
+      "footprint": {
+        "w": 4.5,
+        "h": 6
+      },
+      "draw": "zhenhai"
+    },
+    {
+      "id": "sacred-heart",
+      "name": "石室圣心大教堂",
+      "x": 1064.1,
+      "y": 1258.3,
+      "footprint": {
+        "w": 6,
+        "h": 9
+      },
+      "draw": "cathedral"
+    },
+    {
+      "id": "customs",
+      "name": "粤海关大钟楼",
+      "x": 849.8,
+      "y": 1375,
+      "footprint": {
+        "w": 6,
+        "h": 4.5
+      },
+      "draw": "customs"
+    },
+    {
+      "id": "haixinsha",
+      "name": "海心沙",
+      "x": 1987.4,
+      "y": 1298.3,
+      "footprint": {
+        "w": 23.9,
+        "h": 13.5
+      },
+      "draw": "haixinsha"
+    },
+    {
+      "id": "opera",
+      "name": "广州大剧院",
+      "x": 2074.6,
+      "y": 1266.7,
+      "footprint": {
+        "w": 17.9,
+        "h": 12
+      },
+      "draw": "opera"
+    },
+    {
+      "id": "haizhu-bridge",
+      "name": "海珠桥",
+      "x": 1099.5,
+      "y": 1279.3,
+      "footprint": null,
+      "draw": "bridge"
+    },
+    {
+      "id": "museum",
+      "name": "广东省博物馆",
+      "x": 2044,
+      "y": 1258.3,
+      "footprint": {
+        "w": 15,
+        "h": 12
+      },
+      "draw": "opera"
+    },
+    {
+      "id": "library",
+      "name": "广州图书馆",
+      "x": 1982.8,
+      "y": 1233.3,
+      "footprint": {
+        "w": 13.5,
+        "h": 10.5
+      },
+      "draw": "plaza"
+    },
+    {
+      "id": "citic",
+      "name": "中信广场",
+      "x": 1929.2,
+      "y": 850,
+      "footprint": {
+        "w": 13.5,
+        "h": 12
+      },
+      "draw": "cbd"
+    }
+  ],
+  "colliderCount": 3683,
+  "lmColliders": {
+    "station": [
+      [
+        1047.65,
+        724.49,
+        22.4,
+        13.5
+      ]
+    ],
+    "zhongda-gate": [
+      [
+        1653.45,
+        1448.67,
+        7.5,
+        3
+      ]
+    ],
+    "zhongda-pillar-l": [
+      [
+        1653.4,
+        1447.75,
+        1.8,
+        4.5
+      ]
+    ],
+    "zhongda-pillar-r": [
+      [
+        1672.2,
+        1447.54,
+        1.8,
+        4.5
+      ]
+    ],
+    "arch-pillar-l": [
+      [
+        1157.67,
+        1182.52,
+        2,
+        9
+      ]
+    ],
+    "arch-pillar-r": [
+      [
+        1157.62,
+        1180.42,
+        2,
+        9
+      ]
+    ],
+    "canton-tower": [
+      [
+        2056.29,
+        1421,
+        6,
+        6
+      ]
+    ],
+    "citic": [
+      [
+        1922.45,
+        844,
+        13.5,
+        12
+      ]
+    ],
+    "expo": [
+      [
+        2718.61,
+        1499.04,
+        44.9,
+        17.9
+      ]
+    ],
+    "opera": [
+      [
+        2078.86,
+        1248.48,
+        17.9,
+        12
+      ]
+    ],
+    "zhenhai": [
+      [
+        1123.15,
+        755.3,
+        4.5,
+        6
+      ]
+    ],
+    "sacred-heart": [
+      [
+        1055.36,
+        1242.13,
+        6,
+        9
+      ]
+    ],
+    "customs": [
+      [
+        858.9,
+        1379.79,
+        6,
+        4.5
+      ]
+    ],
+    "zhongshan-hall": [
+      [
+        1139.3,
+        1015.5,
+        12,
+        9
+      ]
+    ],
+    "ancestral": [
+      [
+        847.05,
+        1082.2,
+        17.9,
+        9
+      ]
+    ],
+    "five-rams": [
+      [
+        1110.9,
+        863.43,
+        9,
+        6
+      ]
+    ],
+    "haixinsha-seat": [
+      [
+        1976.45,
+        1291.46,
+        23.9,
+        13.5
+      ]
+    ],
+    "stadium": [
+      [
+        2049.85,
+        876.46,
+        44.9,
+        29.9
+      ]
+    ],
+    "cbd": [
+      [
+        2005.01,
+        1275.84,
+        38.9,
+        12
+      ]
+    ]
+  },
+  "propPois": [
+    {
+      "id": "station_board",
+      "kind": "board",
+      "x": 1070,
+      "y": 714
+    },
+    {
+      "id": "convenience_station",
+      "kind": "shop",
+      "x": 1094,
+      "y": 706
+    },
+    {
+      "id": "chenyi",
+      "kind": "story",
+      "x": 2234,
+      "y": 990
+    },
+    {
+      "id": "home",
+      "kind": "home",
+      "x": 2194,
+      "y": 958
+    },
+    {
+      "id": "delivery_station",
+      "kind": "job",
+      "x": 2258,
+      "y": 978
+    },
+    {
+      "id": "teahouse",
+      "kind": "job",
+      "x": 782,
+      "y": 1234
+    },
+    {
+      "id": "huacheng_musician",
+      "kind": "job",
+      "x": 2018,
+      "y": 1234
+    },
+    {
+      "id": "sorting_depot",
+      "kind": "job",
+      "x": 2374,
+      "y": 1010
+    },
+    {
+      "id": "expo_booth",
+      "kind": "job",
+      "x": 2722,
+      "y": 1494
+    },
+    {
+      "id": "tower_photographer",
+      "kind": "job",
+      "x": 2038,
+      "y": 1410
+    },
+    {
+      "id": "xiao_min",
+      "kind": "story",
+      "x": 1626,
+      "y": 1458
+    },
+    {
+      "id": "uncle_shamian",
+      "kind": "story",
+      "x": 806,
+      "y": 1398
+    },
+    {
+      "id": "charity",
+      "kind": "charity",
+      "x": 1082,
+      "y": 1406
+    },
+    {
+      "id": "bench_yuexiu",
+      "kind": "rest",
+      "x": 1082,
+      "y": 886
+    },
+    {
+      "id": "bench_river",
+      "kind": "rest",
+      "x": 1410,
+      "y": 1282
+    },
+    {
+      "id": "pharmacy_xiaguan",
+      "kind": "shop",
+      "x": 794,
+      "y": 1254
+    },
+    {
+      "id": "wonton_shop",
+      "kind": "shop",
+      "x": 810,
+      "y": 1246
+    },
+    {
+      "id": "dessert_shop",
+      "kind": "shop",
+      "x": 754,
+      "y": 1254
+    },
+    {
+      "id": "changfen_shop",
+      "kind": "shop",
+      "x": 2202,
+      "y": 1014
+    },
+    {
+      "id": "convenience_shipai",
+      "kind": "shop",
+      "x": 2258,
+      "y": 1010
+    },
+    {
+      "id": "convenience_bj",
+      "kind": "shop",
+      "x": 1194,
+      "y": 1194
+    },
+    {
+      "id": "hospital",
+      "kind": "shop",
+      "x": 1478,
+      "y": 1066
+    },
+    {
+      "id": "clinic",
+      "kind": "shop",
+      "x": 906,
+      "y": 1122
+    },
+    {
+      "id": "final_stall",
+      "kind": "final",
+      "x": 1222,
+      "y": 1194
+    },
+    {
+      "id": "bench_liuhua",
+      "kind": "rest",
+      "x": 938,
+      "y": 934
+    },
+    {
+      "id": "bench_huacheng",
+      "kind": "rest",
+      "x": 2046,
+      "y": 1222
+    },
+    {
+      "id": "bench_zhongda",
+      "kind": "rest",
+      "x": 1666,
+      "y": 1466
+    },
+    {
+      "id": "bench_baiyun",
+      "kind": "rest",
+      "x": 1610,
+      "y": 266
+    },
+    {
+      "id": "board_shipai",
+      "kind": "board",
+      "x": 2222,
+      "y": 966
+    },
+    {
+      "id": "board_tianhe",
+      "kind": "board",
+      "x": 2086,
+      "y": 858
+    },
+    {
+      "id": "herbal_shop",
+      "kind": "shop",
+      "x": 1162,
+      "y": 1202
+    },
+    {
+      "id": "newsstand",
+      "kind": "shop",
+      "x": 1210,
+      "y": 1174
+    },
+    {
+      "id": "bakery",
+      "kind": "shop",
+      "x": 790,
+      "y": 1222
+    },
+    {
+      "id": "fruit_stand",
+      "kind": "shop",
+      "x": 1194,
+      "y": 1542
+    },
+    {
+      "id": "atm",
+      "kind": "view",
+      "x": 1934,
+      "y": 838
+    },
+    {
+      "id": "toilet",
+      "kind": "amenity",
+      "x": 1086,
+      "y": 842
+    }
+  ],
+  "roads": 38,
+  "river": {
+    "centerCount": 50,
+    "widthsHead": [
+      47.9,
+      64.3,
+      61.3,
+      64.3,
+      70.3,
+      97.2
+    ],
+    "channels": 5,
+    "islands": 4
+  },
+  "crowd": {
+    "peds": [
+      {
+        "x": 2583.4,
+        "y": 0,
+        "z": 758.2,
+        "scale": 0.42
+      },
+      {
+        "x": 882.7,
+        "y": 0,
+        "z": 805.3,
+        "scale": 0.21
+      },
+      {
+        "x": 922.5,
+        "y": 0,
+        "z": 746.5,
+        "scale": 0.86
+      },
+      {
+        "x": 2893.5,
+        "y": 0,
+        "z": 1238,
+        "scale": 0.87
+      },
+      {
+        "x": 1153.7,
+        "y": 0,
+        "z": 719.5,
+        "scale": -0.92
+      }
+    ],
+    "cars": [
+      {
+        "x": 1838.7,
+        "z": 596.9,
+        "scale": -0.04
+      },
+      {
+        "x": 846.8,
+        "z": 713.6,
+        "scale": -0.05
+      },
+      {
+        "x": 1562,
+        "z": 1000.2,
+        "scale": -0.06
+      },
+      {
+        "x": 1007.3,
+        "z": 1118.2,
+        "scale": 0.02
+      },
+      {
+        "x": 1926.7,
+        "z": 951,
+        "scale": -0.05
+      }
+    ]
+  },
+  "npcCount": 25
+}

@@ -1,0 +1,35 @@
+# E1 / M21 编码校验（TextDecoder('utf-8',{fatal:true})）
+[
+  {
+    "file": "js/view3d.js",
+    "bytes": 226245,
+    "utf8": true,
+    "replacementChars": 0,
+    "nonAsciiChars": 8576,
+    "error": ""
+  },
+  {
+    "file": "js/npcs3d.js",
+    "bytes": 12603,
+    "utf8": true,
+    "replacementChars": 0,
+    "nonAsciiChars": 389,
+    "error": ""
+  },
+  {
+    "file": "js/crowd3d.js",
+    "bytes": 21527,
+    "utf8": true,
+    "replacementChars": 0,
+    "nonAsciiChars": 556,
+    "error": ""
+  },
+  {
+    "file": "js/props3d.js",
+    "bytes": 10079,
+    "utf8": true,
+    "replacementChars": 0,
+    "nonAsciiChars": 433,
+    "error": ""
+  }
+]

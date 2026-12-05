@@ -1,0 +1,1037 @@
+{
+  "eyeHeight": 3.36,
+  "playerRigScale": 1.3580246913580245,
+  "tower": {
+    "bodyH": 241,
+    "plan": 0.45,
+    "topY": 323,
+    "ringBaseY": 2.8,
+    "baseDishTopR": 16.583333333333332,
+    "ringBaseR": 19.38,
+    "antennaSections": 4,
+    "antennaTopR": 0.14,
+    "citicVisualH": 230
+  },
+  "trees": {
+    "shadowSpots": 775,
+    "crownBottomMin": 4.3,
+    "sample": [
+      {
+        "x": 1131.2062747802836,
+        "y": 829.1338621489433,
+        "r": 3.4193063279807916,
+        "h": 0
+      },
+      {
+        "x": 1026.483304381451,
+        "y": 848.5547532368355,
+        "r": 2.0877098494413193,
+        "h": 0
+      },
+      {
+        "x": 1101.8380503002772,
+        "y": 852.9230940229716,
+        "r": 1.9280896590846883,
+        "h": 0
+      },
+      {
+        "x": 1134.716467059783,
+        "y": 856.2708689477267,
+        "r": 2.3950051732050373,
+        "h": 0
+      },
+      {
+        "x": 1060.6244930013793,
+        "y": 795.7392574596657,
+        "r": 2.8847661403909295,
+        "h": 0
+      }
+    ]
+  },
+  "shadows": {
+    "staticContactSpots": 808,
+    "realShadowMap": false,
+    "crowdPeds": 1.6667
+  },
+  "water": {
+    "fogNear": 140,
+    "fogFar": 1500,
+    "fogColor": "#d8dcc8",
+    "fresnelWeight": "0.55+0.05 capped 0.62"
+  },
+  "sky": {
+    "radius": 1200,
+    "followsCamera": true
+  },
+  "doors": [
+    {
+      "poi": "convenience_station",
+      "kind": "shop",
+      "x": 1107.62,
+      "z": 675.06,
+      "yaw": 0,
+      "rect": [
+        1106.4,
+        667.2,
+        5.9,
+        7.7
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 0
+    },
+    {
+      "poi": "home",
+      "kind": "home",
+      "x": 2185.34,
+      "z": 952.73,
+      "yaw": 3.142,
+      "rect": [
+        2181.8,
+        952.9,
+        5.2,
+        5
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 25.7
+    },
+    {
+      "poi": "delivery_station",
+      "kind": "job",
+      "x": 2251.93,
+      "z": 982.7,
+      "yaw": 3.142,
+      "rect": [
+        2249.6,
+        982.8,
+        6.1,
+        4.8
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 53.1
+    },
+    {
+      "poi": "teahouse",
+      "kind": "job",
+      "x": 773.55,
+      "z": 1230.34,
+      "yaw": 0,
+      "rect": [
+        758.3,
+        1227.2,
+        29.9,
+        3
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 32.7
+    },
+    {
+      "poi": "sorting_depot",
+      "kind": "job",
+      "x": 2348.27,
+      "z": 964.6,
+      "yaw": -1.571,
+      "rect": [
+        2348.4,
+        955.5,
+        43.8,
+        31.7
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "x",
+      "roadD": 160
+    },
+    {
+      "poi": "expo_booth",
+      "kind": "job",
+      "x": 2710.53,
+      "z": 1489.1,
+      "yaw": 3.142,
+      "rect": [
+        2697.8,
+        1489.2,
+        25.4,
+        27.5
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 70.9
+    },
+    {
+      "poi": "charity",
+      "kind": "charity",
+      "x": 1091.95,
+      "z": 1401.22,
+      "yaw": 3.142,
+      "rect": [
+        1089.5,
+        1401.4,
+        5.2,
+        5.2
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 32
+    },
+    {
+      "poi": "pharmacy_xiaguan",
+      "kind": "shop",
+      "x": 796.7,
+      "z": 1246.68,
+      "yaw": 0,
+      "rect": [
+        793.7,
+        1239.5,
+        6.9,
+        7
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 12.7
+    },
+    {
+      "poi": "wonton_shop",
+      "kind": "shop",
+      "x": 800.75,
+      "z": 1243.51,
+      "yaw": 1.571,
+      "rect": [
+        793.7,
+        1239.5,
+        6.9,
+        7
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "x",
+      "roadD": 9.7
+    },
+    {
+      "poi": "dessert_shop",
+      "kind": "shop",
+      "x": 744.49,
+      "z": 1257.39,
+      "yaw": 0,
+      "rect": [
+        729.5,
+        1245.2,
+        17.9,
+        12
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 12.7
+    },
+    {
+      "poi": "changfen_shop",
+      "kind": "shop",
+      "x": 2206.98,
+      "z": 1015.35,
+      "yaw": -1.571,
+      "rect": [
+        2207.1,
+        1009,
+        5.2,
+        6.7
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "x",
+      "roadD": 66.2
+    },
+    {
+      "poi": "convenience_shipai",
+      "kind": "shop",
+      "x": 2253.06,
+      "z": 1008.55,
+      "yaw": 3.142,
+      "rect": [
+        2250.3,
+        1008.7,
+        7.1,
+        6.8
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 78.2
+    },
+    {
+      "poi": "convenience_bj",
+      "kind": "shop",
+      "x": 1192.86,
+      "z": 1183.79,
+      "yaw": -1.571,
+      "rect": [
+        1193,
+        1178.8,
+        2.6,
+        9
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "x",
+      "roadD": 26
+    },
+    {
+      "poi": "hospital",
+      "kind": "shop",
+      "x": 1469.99,
+      "z": 1032.99,
+      "yaw": 0,
+      "rect": [
+        1465.4,
+        1024,
+        6.3,
+        8.9
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 2.9
+    },
+    {
+      "poi": "clinic",
+      "kind": "shop",
+      "x": 916.77,
+      "z": 1139.69,
+      "yaw": 3.142,
+      "rect": [
+        902.2,
+        1139.8,
+        41.5,
+        28.3
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 6.2
+    },
+    {
+      "poi": "final_stall",
+      "kind": "final",
+      "x": 1227.11,
+      "z": 1183.89,
+      "yaw": 0,
+      "rect": [
+        1221.8,
+        1172.2,
+        11.2,
+        11.5
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 34.4
+    },
+    {
+      "poi": "herbal_shop",
+      "kind": "shop",
+      "x": 1157.98,
+      "z": 1199.62,
+      "yaw": 1.571,
+      "rect": [
+        1153.3,
+        1192.4,
+        4.6,
+        13.3
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "x",
+      "roadD": 5.8
+    },
+    {
+      "poi": "newsstand",
+      "kind": "shop",
+      "x": 1203.4,
+      "z": 1159.17,
+      "yaw": -1.571,
+      "rect": [
+        1203.5,
+        1149.5,
+        12.1,
+        14.6
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "x",
+      "roadD": 41.3
+    },
+    {
+      "poi": "bakery",
+      "kind": "shop",
+      "x": 779.46,
+      "z": 1218.46,
+      "yaw": 1.571,
+      "rect": [
+        768.2,
+        1213.1,
+        11.1,
+        9.5
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "x",
+      "roadD": 30.2
+    },
+    {
+      "poi": "fruit_stand",
+      "kind": "shop",
+      "x": 1232.88,
+      "z": 1515.07,
+      "yaw": 0,
+      "rect": [
+        1196,
+        1483.9,
+        44.3,
+        31.1
+      ],
+      "onFace": true,
+      "doorW": 2.4,
+      "face": "z",
+      "roadD": 64.6
+    }
+  ],
+  "landmarks": [
+    {
+      "tag": "station",
+      "collider": [
+        1047.6493239701247,
+        724.486932833815,
+        22.4,
+        13.5
+      ],
+      "visual": [
+        1042.0493239701248,
+        721.111932833815,
+        33.599999999999994,
+        20.25
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "five-rams",
+      "collider": [
+        1110.897224666778,
+        863.4313906902199,
+        9,
+        6
+      ],
+      "visual": [
+        1108.647224666778,
+        861.9313906902199,
+        13.5,
+        9
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "zhongshan-hall",
+      "collider": [
+        1139.3,
+        1015.5,
+        12,
+        9
+      ],
+      "visual": [
+        1136.3,
+        1013.25,
+        18,
+        13.5
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "arch-pillar-l",
+      "collider": [
+        1147,
+        1178.8,
+        2.6,
+        9
+      ],
+      "visual": [
+        1147,
+        1178.8,
+        2.6,
+        9
+      ],
+      "expandW": 1,
+      "expandH": 1
+    },
+    {
+      "tag": "arch-pillar-r",
+      "collider": [
+        1193,
+        1178.8,
+        2.6,
+        9
+      ],
+      "visual": [
+        1193,
+        1178.8,
+        2.6,
+        9
+      ],
+      "expandW": 1,
+      "expandH": 1
+    },
+    {
+      "tag": "cbd",
+      "collider": [
+        1999.3938279205804,
+        1290.8164588784523,
+        38.9,
+        12
+      ],
+      "visual": [
+        1989.6688279205805,
+        1287.8164588784523,
+        58.349999999999994,
+        18
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "stadium",
+      "collider": [
+        2049.8467089792025,
+        876.4575009231987,
+        44.9,
+        29.9
+      ],
+      "visual": [
+        2038.6217089792026,
+        868.9825009231987,
+        67.35,
+        44.849999999999994
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "expo",
+      "collider": [
+        2718.25,
+        1491.05,
+        44.9,
+        17.9
+      ],
+      "visual": [
+        2707.025,
+        1486.575,
+        67.35,
+        26.849999999999998
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "zhongda-pillar-l",
+      "collider": [
+        1653.3999999999999,
+        1556.05,
+        1.8,
+        4.5
+      ],
+      "visual": [
+        1653.3999999999999,
+        1556.05,
+        1.8,
+        4.5
+      ],
+      "expandW": 1,
+      "expandH": 1
+    },
+    {
+      "tag": "zhongda-pillar-r",
+      "collider": [
+        1667.2,
+        1556.05,
+        1.8,
+        4.5
+      ],
+      "visual": [
+        1667.2,
+        1556.05,
+        1.8,
+        4.5
+      ],
+      "expandW": 1,
+      "expandH": 1
+    },
+    {
+      "tag": "zhenhai",
+      "collider": [
+        1123.15,
+        755.3,
+        4.5,
+        6
+      ],
+      "visual": [
+        1122.025,
+        753.8,
+        6.75,
+        9
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "sacred-heart",
+      "collider": [
+        1055.3649520230747,
+        1242.1334141797024,
+        6,
+        9
+      ],
+      "visual": [
+        1053.8649520230747,
+        1239.8834141797024,
+        9,
+        13.5
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "customs",
+      "collider": [
+        841.7553985598145,
+        1350.3100357328788,
+        6,
+        4.5
+      ],
+      "visual": [
+        840.2553985598145,
+        1349.1850357328788,
+        9,
+        6.75
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "haixinsha-seat",
+      "collider": [
+        1975.45,
+        1291.55,
+        23.9,
+        13.5
+      ],
+      "visual": [
+        1969.4750000000001,
+        1288.175,
+        35.849999999999994,
+        20.25
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "opera",
+      "collider": [
+        2078.861984438583,
+        1248.4752927562809,
+        17.9,
+        12
+      ],
+      "visual": [
+        2074.386984438583,
+        1245.4752927562809,
+        26.849999999999998,
+        18
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    },
+    {
+      "tag": "citic",
+      "collider": [
+        1922.45,
+        844,
+        13.5,
+        12
+      ],
+      "visual": [
+        1919.075,
+        841,
+        20.25,
+        18
+      ],
+      "expandW": 1.5,
+      "expandH": 1.5
+    }
+  ],
+  "crowd": {
+    "pedScale": 1.6667,
+    "pedHeight": 3.3,
+    "carScale": 1.6667,
+    "boats": [
+      {
+        "x": 752.4,
+        "z": 1449.7,
+        "y": 0.43,
+        "water": true
+      },
+      {
+        "x": 1327.5,
+        "z": 1287.1,
+        "y": 0.43,
+        "water": true
+      },
+      {
+        "x": 1902.5,
+        "z": 1294.8,
+        "y": 0.43,
+        "water": true
+      },
+      {
+        "x": 666.6,
+        "z": 1396.6,
+        "y": 0.43,
+        "water": true
+      },
+      {
+        "x": 2869.4,
+        "z": 1360.1,
+        "y": 0.43,
+        "water": true
+      },
+      {
+        "x": 2383,
+        "z": 1374.4,
+        "y": 0.43,
+        "water": true
+      }
+    ],
+    "peds": [
+      {
+        "x": 2583.4,
+        "y": 0,
+        "z": 758.2
+      },
+      {
+        "x": 881.6,
+        "y": 0,
+        "z": 805.7
+      },
+      {
+        "x": 1052.2,
+        "y": 0,
+        "z": 659.2
+      },
+      {
+        "x": 2028.6,
+        "y": 0,
+        "z": 1859.5
+      },
+      {
+        "x": 1153.7,
+        "y": 0,
+        "z": 719.6
+      }
+    ],
+    "cars": [
+      {
+        "x": 1839.7,
+        "z": 597
+      },
+      {
+        "x": 854,
+        "z": 713.2
+      },
+      {
+        "x": 1574,
+        "z": 1000.9
+      },
+      {
+        "x": 1022.3,
+        "z": 1118.5
+      },
+      {
+        "x": 1927.8,
+        "z": 951.1
+      }
+    ]
+  },
+  "npcs": {
+    "count": 25,
+    "scale": 1.269,
+    "height": 3.3,
+    "badOrient": 0,
+    "badRoadErr": 0,
+    "unwalkable": 0,
+    "rows": [
+      {
+        "name": "老周",
+        "x": 2257.3,
+        "y": 979.6,
+        "yaw": -2.73,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "珍姐",
+        "x": 782.9,
+        "y": 1233.1,
+        "yaw": 0,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "阿乐",
+        "x": 2017,
+        "y": 1234.4,
+        "yaw": 1.3,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "强哥",
+        "x": 2374.2,
+        "y": 1008,
+        "yaw": -2.08,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "梁主管",
+        "x": 2713.2,
+        "y": 1485.8,
+        "yaw": -3.1,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "阿森",
+        "x": 2037.1,
+        "y": 1408.2,
+        "yaw": 3.14,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 1093,
+        "y": 707.4,
+        "yaw": 3,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "掌柜",
+        "x": 793.3,
+        "y": 1252.3,
+        "yaw": 0,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 809.4,
+        "y": 1244.3,
+        "yaw": 1.55,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 753.3,
+        "y": 1253,
+        "yaw": 0,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "阿明",
+        "x": 2201.5,
+        "y": 1014.6,
+        "yaw": -0.65,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 2255.8,
+        "y": 1005.3,
+        "yaw": -2.88,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 1193.2,
+        "y": 1192.7,
+        "yaw": -1.6,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "医生",
+        "x": 1477.3,
+        "y": 1064.7,
+        "yaw": 1.53,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "老中医",
+        "x": 906.4,
+        "y": 1123.6,
+        "yaw": 3.1,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 1163.5,
+        "y": 1203.2,
+        "yaw": 1.54,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 1209.1,
+        "y": 1175.4,
+        "yaw": -1.6,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 791.9,
+        "y": 1221.2,
+        "yaw": 1.55,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "店员",
+        "x": 1194.8,
+        "y": 1544,
+        "yaw": 1.57,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "陈姨",
+        "x": 2235.6,
+        "y": 989.4,
+        "yaw": -3.09,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "小敏",
+        "x": 1626.1,
+        "y": 1567.2,
+        "yaw": 3.03,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "拉二胡的阿伯",
+        "x": 795.3,
+        "y": 1373.8,
+        "yaw": 0.29,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "招聘中介",
+        "x": 1101.4,
+        "y": 690.1,
+        "yaw": -1.55,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "芳姨",
+        "x": 1082.1,
+        "y": 1407.1,
+        "yaw": 2.9,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      },
+      {
+        "name": "芬姐",
+        "x": 1223.3,
+        "y": 1194.2,
+        "yaw": 0.05,
+        "roadErr": 0,
+        "walkable": true,
+        "water": false
+      }
+    ]
+  },
+  "props": 33,
+  "station": {
+    "visual": [
+      1042.0493239701248,
+      721.111932833815,
+      33.599999999999994,
+      20.25
+    ],
+    "collider": [
+      1047.6493239701247,
+      724.486932833815,
+      22.4,
+      13.5
+    ],
+    "coversSpawn": false,
+    "spawn": {
+      "x": 1070,
+      "y": 715
+    }
+  },
+  "playerModel": {
+    "height": 3.37,
+    "packZ": -0.3
+  },
+  "npcModel": {
+    "height": 3.37,
+    "count": 25
+  }
+}

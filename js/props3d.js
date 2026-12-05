@@ -1,7 +1,9 @@
 /* =========================================================
    落脚广州 · 交互点实体物件
-   每个可交互 POI 都有看得见的物件：公告栏/折叠桌/长椅/店门/
-   防盗门/工作工具等。坐标与 POI 一致，不加入碰撞、不压通行区。
+   每个可交互 POI 都有看得见的物件：公告栏/折叠桌/长椅/招牌立牌/
+   信箱/工作工具等。坐标与 POI 一致，不加入碰撞、不压通行区。
+   注意：店铺/住处的「门脸」不在这里造——view3d.buildDoors 会用
+   射线-AABB 求交把门板/雨棚统一放到建筑外墙上，避免同店两扇假门。
    ========================================================= */
 (function () {
   "use strict";
@@ -24,6 +26,14 @@
     m.position.set(x, y + h / 2, z);
     return m;
   }
+  // 车轮：几何轴由 y 转到 z（横轴），轮心抬到半径高度，避免「平放的鼓」+ 车身悬空。
+  function wheel(x, z, r, color, width) {
+    const geo = new T.CylinderGeometry(r, r, width || 0.16, 12);
+    geo.rotateX(Math.PI / 2); // 圆柱轴 y → z
+    const m = new T.Mesh(geo, new T.MeshLambertMaterial({ color: color }));
+    m.position.set(x, r, z);
+    return m;
+  }
 
   function signTex(text, bg, fg) {
     const c = document.createElement("canvas");
@@ -39,7 +49,8 @@
     return t;
   }
 
-  // 朝向最近道路
+  // 朝向最近道路：局部 +z 对准道路点 → yaw = atan2(dx, dz)。
+  // （旧实现 atan2(dx,-dz) 沿 x 轴镜像，南北向 POI 会背对马路。对照 npcs3d 的转身公式。）
   function faceRoad(x, y) {
     let best = null, bestD = Infinity;
     (D.ROADS || []).forEach(r => {
@@ -53,7 +64,7 @@
       }
     });
     if (!best) return 0;
-    return Math.atan2(best.px - x, -(best.py - y));
+    return Math.atan2(best.px - x, best.py - y);
   }
 
   const BUILDERS = {
@@ -88,43 +99,50 @@
       g.add(box(0, 1.0, -0.4, 3.0, 0.8, 0.12, 0x8b6f47));
       g.add(box(-1.3, 0, 0, 0.14, 0.8, 0.8, 0x5a5f58));
       g.add(box(1.3, 0, 0, 0.14, 0.8, 0.8, 0x5a5f58));
-      g.add(cyl(2.4, 0, -1.4, 0.3, 3.4, 0x7a6a52)); // 树
-      const crown = new T.Mesh(new T.IcosahedronGeometry(1.8, 1), new T.MeshLambertMaterial({ color: 0x6f876c }));
-      crown.position.set(2.4, 4.2, -1.4);
+      // 树：树冠底抬到眼高 + 0.8 以上（树干同步加高，树冠仍与树干相接）
+      g.add(cyl(2.4, 0, -1.4, 0.3, 5.2, 0x7a6a52));
+      const crown = new T.Mesh(new T.IcosahedronGeometry(2.0, 1), new T.MeshLambertMaterial({ color: 0x6f876c }));
+      crown.position.set(2.4, 6.2, -1.4);
       g.add(crown);
     },
-    home(g) { // 握手楼单元门 + 防盗门
-      g.add(box(0, 0, 0, 2.6, 3.6, 0.3, 0x9a8a6c));
-      g.add(box(0, 0.2, 0.16, 1.6, 2.8, 0.1, 0x4a5f58)); // 防盗门
-      for (let i = 0; i < 4; i++) g.add(box(0, 0.5 + i * 0.6, 0.24, 1.5, 0.06, 0.04, 0x2a3330));
-      g.add(box(0, 3.6, 0.2, 2.8, 0.3, 0.5, 0x6d5a42));
+    home(g) { // 握手楼门口：信箱 + 门牌（真门脸由 view3d.buildDoors 统一建在建筑外墙）
+      g.add(box(0, 0, 0, 2.2, 0.12, 0.8, 0x9a8a6c)); // 门口台阶
+      g.add(box(1.0, 0.12, 0, 0.7, 1.1, 0.35, 0x4a5f58)); // 信箱
+      for (let i = 0; i < 3; i++) g.add(box(1.0, 0.25 + i * 0.3, 0.18, 0.5, 0.16, 0.03, 0x2a3330));
+      g.add(box(-1.45, 0, 0.1, 0.12, 2.3, 0.12, 0x6d5a42));
+      g.add(box(-0.35, 0, 0.1, 0.12, 2.3, 0.12, 0x6d5a42));
+      g.add(box(-0.9, 2.05, 0.1, 1.4, 0.5, 0.1, 0x6d5a42)); // 门牌
     },
-    shop(g, poi) { // 店门雨棚招牌（与室内入口对齐）
+    shop(g, poi) { // 店铺招牌立牌 + 门口堆放（真门脸/雨棚由 view3d.buildDoors 统一建）
+      g.add(box(-1.55, 0, 0, 0.12, 3.7, 0.12, 0x6d5a42));
+      g.add(box(1.55, 0, 0, 0.12, 3.7, 0.12, 0x6d5a42));
+      g.add(box(0, 3.35, 0, 3.3, 0.12, 0.14, 0x6d5a42));
       const shop = D.SHOPS[poi.shopId];
-      g.add(box(0, 0, 0, 3.0, 3.4, 0.3, 0xb5ad99));
-      g.add(box(0, 0.2, 0.16, 1.8, 2.8, 0.1, 0x3a4a3e));
-      g.add(box(0, 3.4, 0.6, 3.6, 0.15, 1.4, 0xa45f45)); // 雨棚
       const tex = signTex(shop ? shop.name.slice(0, 4) : "店铺", "#3a4a3e", "#f6f1e4");
       const sign = new T.Mesh(new T.BoxGeometry(3.0, 0.8, 0.12), new T.MeshLambertMaterial({ map: tex }));
-      sign.position.set(0, 3.9, 0.2);
+      sign.position.set(0, 3.0, 0);
       g.add(sign);
-      g.add(box(-1.8, 0, 0.8, 0.8, 0.8, 0.8, 0xb08a6e)); // 门口堆放
+      g.add(box(-2.0, 0, 0.8, 0.8, 0.8, 0.8, 0xb08a6e)); // 门口堆放
+      g.add(box(-2.0, 0.8, 0.9, 0.6, 0.55, 0.6, 0x9a8a6c));
     },
     job(g, poi) {
       const id = poi.jobId;
-      if (id === "delivery") { // 电动车
-        g.add(box(0, 0.6, 0, 1.6, 0.5, 0.6, 0x3f6c83));
-        g.add(cyl(-0.6, 0, 0, 0.3, 0.3, 0x2a3330));
-        g.add(cyl(0.6, 0, 0, 0.3, 0.3, 0x2a3330));
-        g.add(box(0.5, 1.1, 0, 0.5, 0.5, 0.5, 0xb08a6e)); // 外卖箱
+      if (id === "delivery") { // 电动车（车轮轴水平、车身落在轮顶）
+        g.add(wheel(-0.6, 0, 0.3, 0x2a3330, 0.18));
+        g.add(wheel(0.6, 0, 0.3, 0x2a3330, 0.18));
+        g.add(box(0, 0.52, 0, 1.6, 0.5, 0.6, 0x3f6c83));
+        g.add(box(0.5, 1.02, 0, 0.5, 0.5, 0.5, 0xb08a6e)); // 外卖箱
+        g.add(box(-0.5, 1.02, 0, 0.18, 0.35, 0.5, 0x2a3330)); // 车把
       } else if (id === "sorting") { // 手推车
-        g.add(box(0, 0.7, 0, 1.8, 0.2, 1.0, 0x8a8272));
-        g.add(cyl(-0.7, 0, -0.4, 0.25, 0.25, 0x2a3330));
-        g.add(cyl(0.7, 0, -0.4, 0.25, 0.25, 0x2a3330));
-        g.add(box(0, 0.9, 0, 1.2, 0.8, 0.8, 0xb08a6e));
+        g.add(wheel(-0.7, -0.4, 0.25, 0x2a3330, 0.16));
+        g.add(wheel(0.7, -0.4, 0.25, 0x2a3330, 0.16));
+        g.add(box(0, 0.5, 0, 1.8, 0.2, 1.0, 0x8a8272));
+        g.add(box(0, 0.7, 0, 1.2, 0.8, 0.8, 0xb08a6e));
       } else if (id === "teahouse") { // 蒸笼车
-        g.add(box(0, 0.8, 0, 1.4, 0.8, 1.0, 0xb8bcb4));
-        for (let i = 0; i < 3; i++) g.add(cyl(0, 1.6 + i * 0.4, 0, 0.5, 0.35, 0xc9b28a));
+        g.add(wheel(-0.5, 0, 0.22, 0x2a3330, 0.14));
+        g.add(wheel(0.5, 0, 0.22, 0x2a3330, 0.14));
+        g.add(box(0, 0.44, 0, 1.4, 0.8, 1.0, 0xb8bcb4));
+        for (let i = 0; i < 3; i++) g.add(cyl(0, 1.24 + i * 0.4, 0, 0.5, 0.35, 0xc9b28a));
       } else if (id === "expo") { // 展位
         g.add(box(0, 0, 0, 3.0, 2.4, 1.2, 0x3f6c83));
         g.add(box(0, 2.4, -0.5, 3.0, 1.2, 0.15, 0xf0ece0));
@@ -156,10 +174,18 @@
     }
   };
 
+  // 假接触阴影落点（view3d 汇总成一个 InstancedMesh 暗斑，低成本消除“漂浮感”）
+  const shadowSpots = [];
+  const SHADOW_R = { board: 1.9, scam: 1.9, charity: 1.8, rest: 2.0, home: 1.5, shop: 2.0, job: 1.5,
+    view: 1.1, amenity: 1.8, final: 2.0 };
+  const placements = [];
+
   function build(targetScene) {
     scene = targetScene;
     if (!scene || !T) return;
     group = new T.Group();
+    shadowSpots.length = 0;
+    placements.length = 0;
     (D.POIS || []).forEach(poi => {
       let kind = poi.kind;
       if (kind === "transit" || kind === "story" || kind === "board" && false) { /* transit 已有站体 */ }
@@ -173,9 +199,16 @@
       g.position.set(poi.x, 0, poi.y);
       g.rotation.y = ang;
       group.add(g);
+      shadowSpots.push({ x: poi.x, y: poi.y, r: SHADOW_R[kind] || 1.4 });
+      placements.push({ id: poi.id, kind: kind, x: poi.x, y: poi.y, yaw: ang });
     });
     scene.add(group);
   }
 
-  window.Props3D = { build: build };
+  window.Props3D = {
+    build: build,
+    shadowSpots: () => shadowSpots,
+    // 调试/验证：每个 POI 物件的朝向（局部 +z 应指向最近道路点）
+    placements: () => placements
+  };
 })();

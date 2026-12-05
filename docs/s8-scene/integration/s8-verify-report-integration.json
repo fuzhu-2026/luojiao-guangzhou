@@ -1,0 +1,184 @@
+{
+  "root": "D:\\test\\lj_s8",
+  "startedAt": "2026-12-05T16:36:25.270Z",
+  "errors": [],
+  "checks": [
+    {
+      "id": "S00",
+      "desc": "file:// 打开并进入第一人称 3D 世界",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "id": "E1",
+      "desc": "四文件为 UTF-8（构建时 node TextDecoder fatal 校验见 docs/s8-scene/encoding.txt）",
+      "status": "PASS",
+      "detail": "{\"note\":\"file:// 下无法再 fetch 本地脚本，用页面内中文纹理绘制结果验证\",\"files\":[\"js/view3d.js\",\"js/npcs3d.js\",\"js/crowd3d.js\",\"js/props3d.js\"]}"
+    },
+    {
+      "id": "M1",
+      "desc": "眼高=3.36 且玩家模型/NPC/行人身高≈3.3 单位",
+      "status": "PASS",
+      "detail": "{\"eye\":3.36,\"player\":{\"height\":3.37,\"packZ\":-0.3},\"npc\":{\"height\":3.37,\"count\":25},\"ped\":3.3,\"pedScale\":1.6667}"
+    },
+    {
+      "id": "M2a",
+      "desc": "所有地标视觉平面 = collider×≤1.5",
+      "status": "PASS",
+      "detail": "[]"
+    },
+    {
+      "id": "M2b",
+      "desc": "广州站体量不覆盖出生点 (1070,715)",
+      "status": "PASS",
+      "detail": "{\"visual\":[1042.0493239701248,721.111932833815,33.599999999999994,20.25],\"collider\":[1047.6493239701247,724.486932833815,22.4,13.5],\"coversSpawn\":false,\"spawn\":{\"x\":1070,\"y\":715}}"
+    },
+    {
+      "id": "M2c",
+      "desc": "广州站视觉尺寸 ≈22.4×13.5 collider 的 ≤1.5 倍且仍完整建成",
+      "status": "PASS",
+      "detail": "[1042.0493239701248,721.111932833815,33.599999999999994,20.25]"
+    },
+    {
+      "id": "M3",
+      "desc": "View3D.landmarkLayout() 返回 vrects/plazas/hiddenBuildings，hiddenBuildings>0",
+      "status": "PASS",
+      "detail": "{\"vrects\":18,\"plazas\":16,\"hidden\":29}"
+    },
+    {
+      "id": "M5",
+      "desc": "水面 ShaderMaterial 接入场景雾（uFogNear/uFogFar/uFogColor 与 scene.fog 同步）",
+      "status": "PASS",
+      "detail": "{\"fogNear\":140,\"fogFar\":1500,\"fogColor\":\"#d8dcc8\",\"fresnelWeight\":\"0.55+0.05 capped 0.62\"}"
+    },
+    {
+      "id": "M6",
+      "desc": "全部道具局部 +z 指向最近道路（朝向误差 ≤1°，旧实现 19/33 >90°）",
+      "status": "PASS",
+      "detail": "{\"total\":33,\"bad\":0,\"badRows\":[]}"
+    },
+    {
+      "id": "M7a",
+      "desc": "可进入建筑门全部在外墙面（无埋在楼体内）",
+      "status": "PASS",
+      "detail": "{\"count\":20,\"buried\":0,\"onFace\":20,\"yawBad\":0}"
+    },
+    {
+      "id": "M7b",
+      "desc": "门的位置/朝向一致（点在边框 0.14、rotation=外法线 atan2(nx,nz)）",
+      "status": "PASS",
+      "detail": "{\"count\":20,\"buried\":0,\"onFace\":20,\"yawBad\":0}"
+    },
+    {
+      "id": "M8a",
+      "desc": "北京路牌坊两柱门洞净宽 ≥2（collider）",
+      "status": "PASS",
+      "detail": "{\"span\":46,\"gap\":43.4,\"l\":[1147,1178.8,2.6,9],\"r\":[1193,1178.8,2.6,9]}"
+    },
+    {
+      "id": "M8b",
+      "desc": "中大牌坊两柱门洞净宽 ≥2 且中间无实心 collider（旧 7.5×3 挡门洞）",
+      "status": "PASS",
+      "detail": "{\"zhongda\":{\"span\":13.8,\"gap\":12,\"l\":[1653.3999999999999,1556.05,1.8,4.5],\"r\":[1667.2,1556.05,1.8,4.5]},\"center\":0}"
+    },
+    {
+      "id": "M8c",
+      "desc": "gateColliders() 布局可供 world.js 采用（北京路跨 48.6 / 中大跨 15.6）",
+      "status": "PASS",
+      "detail": "{\"arch\":[\"2.6x9\",\"2.6x9\"],\"zhongda\":2}"
+    },
+    {
+      "id": "M9",
+      "desc": "立面改为「一层模块」按 floors=round(h/6) 平铺（源码断言 + 截图目视窗尺寸归一）",
+      "status": "PASS",
+      "detail": "wall atlas tile 12×6 units, per-instance instanceTile=(round(w/12),round(bodyH/6))"
+    },
+    {
+      "id": "M10",
+      "desc": "树冠底 ≥ 眼高+0.8",
+      "status": "PASS",
+      "detail": "{\"shadowSpots\":775,\"crownBottomMin\":4.3,\"sample\":[{\"x\":1131.2062747802836,\"y\":829.1338621489433,\"r\":3.4193063279807916,\"h\":0},{\"x\":1026.483304381451,\"y\":848.5547532368355,\"r\":2.0877098494413193,\"h\":0},{\"x\":1101.8380503002772,\"y\":852.9230940229716,\"r\":1.9280896590846883,\"h\":0},{\"x\":1134.716467059783,\"y\":856.2708689477267,\"r\":2.3950051732050373,\"h\":0},{\"x\":1060.6244930013793,\"y\":795.7392574596657,\"r\":2.8847661403909295,\"h\":0}]}"
+    },
+    {
+      "id": "M11",
+      "desc": "6 艘船全部落在 isWater 点且 y > 水面 0.35",
+      "status": "PASS",
+      "detail": "[{\"x\":752.4,\"z\":1449.7,\"y\":0.43,\"water\":true},{\"x\":1327.5,\"z\":1287.1,\"y\":0.43,\"water\":true},{\"x\":1902.5,\"z\":1294.8,\"y\":0.43,\"water\":true},{\"x\":666.6,\"z\":1396.6,\"y\":0.43,\"water\":true},{\"x\":2869.4,\"z\":1360.1,\"y\":0.43,\"water\":true},{\"x\":2383,\"z\":1374.4,\"y\":0.43,\"water\":true}]"
+    },
+    {
+      "id": "M14",
+      "desc": "大剧院双砾球心抬到 h/2（底贴地，不再埋地 6.6）",
+      "status": "PASS",
+      "detail": "opera dome center y=h/2"
+    },
+    {
+      "id": "M15",
+      "desc": "塔高 241 > 中信 230、环梁 base y=2.8 在基座之上、天线 4 段全部可见",
+      "status": "PASS",
+      "detail": "{\"bodyH\":241,\"plan\":0.45,\"topY\":323,\"ringBaseY\":2.8,\"baseDishTopR\":16.583333333333332,\"ringBaseR\":19.38,\"antennaSections\":4,\"antennaTopR\":0.14,\"citicVisualH\":230}"
+    },
+    {
+      "id": "M16",
+      "desc": "NPC 面朝最近道路（误差 ≤15°）且位置全部可行走",
+      "status": "PASS",
+      "detail": "{\"count\":25,\"badOrient\":0,\"badRoadErr\":0,\"unwalkable\":0,\"rows\":[]}"
+    },
+    {
+      "id": "M17",
+      "desc": "玩家模型身高≈3.3 且背包在背后 z<0",
+      "status": "PASS",
+      "detail": "{\"height\":3.37,\"packZ\":-0.3}"
+    },
+    {
+      "id": "M18",
+      "desc": "默认不投影时静态物件有假接触阴影（树+道具 1 个 InstancedMesh，人流/车/船各 1）",
+      "status": "PASS",
+      "detail": "{\"staticContactSpots\":808,\"realShadowMap\":false,\"crowdPeds\":1.6667}"
+    },
+    {
+      "id": "M19",
+      "desc": "车轮轴水平（Cylinder 轴 y→z）、车身落在轮顶（源码断言 + 截图）",
+      "status": "PASS",
+      "detail": "wheel() rotateX(π/2), body bottom=0.52"
+    },
+    {
+      "id": "M20",
+      "desc": "天空球跟随相机（半径 1200 < far 1600，地图角不再跑出球外）",
+      "status": "PASS",
+      "detail": "{\"radius\":1200,\"followsCamera\":true}"
+    },
+    {
+      "id": "M2d",
+      "desc": "出生点朝广州站方向可见（project 在屏幕内）",
+      "status": "PASS",
+      "detail": "{\"x\":780.0000000000075,\"y\":358.0560914606691,\"front\":true,\"visible\":true}"
+    }
+  ],
+  "shots": [
+    "docs/s8-scene/spawn-open.jpg",
+    "docs/s8-scene/spawn-look-station.jpg",
+    "docs/s8-scene/station-front.jpg",
+    "docs/s8-scene/tower-day.jpg",
+    "docs/s8-scene/tower-top.jpg",
+    "docs/s8-scene/zhenhai.jpg",
+    "docs/s8-scene/zhongda-gate.jpg",
+    "docs/s8-scene/beijing-road-arch.jpg",
+    "docs/s8-scene/opera.jpg",
+    "docs/s8-scene/shamian.jpg",
+    "docs/s8-scene/sacred-heart.jpg",
+    "docs/s8-scene/citic.jpg",
+    "docs/s8-scene/tree-crown.jpg",
+    "docs/s8-scene/scale-people-door.jpg",
+    "docs/s8-scene/sky-corner.jpg",
+    "docs/s8-scene/bridge-deck.jpg",
+    "docs/s8-scene/bridge-side.jpg",
+    "docs/s8-scene/river-fog.jpg",
+    "docs/s8-scene/station-sign-chinese.jpg",
+    "docs/s8-scene/station-facade.jpg",
+    "docs/s8-scene/third-person-backpack.jpg",
+    "docs/s8-scene/tower-night.jpg",
+    "docs/s8-scene/cbd-night.jpg"
+  ],
+  "finishedAt": "2026-12-05T16:37:01.750Z",
+  "ok": true
+}

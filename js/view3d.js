@@ -35,6 +35,11 @@
   let waterMeshes = [];
   let waterTime = 0;
   let skyMat = null;
+  let skyMesh = null;
+  let contactShadowRoot = null;   // M18：树/道具/车船脚下暗斑（合并成少量 InstancedMesh）
+  let treeShadowSpots = [];
+  let staticShadowCount = 0;
+  let treeCrownBottomMin = Infinity;
   let wallMat = null;
   let roofMat = null;
   let wallNightTex = null;
@@ -205,13 +210,14 @@
         "}"
       ].join("\n")
     });
-    // 半径 1200 < 相机 far 1600：原 4200 超出 far 平面，天空球被整体裁剪，
-    // 渐变天空失效只剩雾色背景。球心在世界中心，1200 已覆盖玩家（沿江两岸）
-    // 上方的可见天空；材质 fog:false，不受雾影响。
+    // 半径 1200 < 相机 far 1600。球心每帧跟随相机（见 render）：地图角距世界中心
+    // 最远 1940 单位，固定球心会让玩家跑到球外、天空渐变断层。跟随相机后永远在球内，
+    // 远端不再被 far 裁剪。
     const sky = new T.Mesh(new T.SphereGeometry(1200, 24, 14), skyMat);
     sky.position.set(WORLD_W / 2, 0, WORLD_H / 2);
     sky.renderOrder = -10;
     sky.frustumCulled = false;
+    skyMesh = sky;
     scene.add(sky);
   }
 
@@ -507,6 +513,7 @@
     waterMat = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      fog: false, // 手动接入场景雾（scene.fog 的颜色/远近每帧同步到 uniform）
       uniforms: {
         uTime: { value: 0 },
         uNight: { value: 0 },
@@ -515,7 +522,10 @@
         uDeep: { value: new T.Color(0x2c5048) },
         uShallow: { value: new T.Color(0x5d8a7c) },
         uSky: { value: new T.Color(0xbfd4d2) },
-        uSunCol: { value: new T.Color(0xfff2d8) }
+        uSunCol: { value: new T.Color(0xfff2d8) },
+        uFogColor: { value: new T.Color(0xd8dcc8) },
+        uFogNear: { value: 140 },
+        uFogFar: { value: 1500 }
       },
       vertexShader: [
         "varying vec3 vWorld;",
@@ -527,7 +537,8 @@
       ].join("\n"),
       fragmentShader: [
         "uniform float uTime, uNight, uRain;",
-        "uniform vec3 uSunDir, uDeep, uShallow, uSky, uSunCol;",
+        "uniform vec3 uSunDir, uDeep, uShallow, uSky, uSunCol, uFogColor;",
+        "uniform float uFogNear, uFogFar;",
         "varying vec3 vWorld;",
         "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }",
         "float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);",
@@ -543,9 +554,11 @@
         "  float hz = fbm((p+vec2(0.0,e))*2.0 + drift);",
         "  vec3 n = normalize(vec3((h0-hx)*1.6, 1.0, (h0-hz)*1.6));",
         "  vec3 V = normalize(cameraPosition - vWorld);",
-        "  float fres = pow(1.0 - max(dot(V, n), 0.0), 3.0);",
+        "  // 菲涅尔：旧版 fres*0.85+0.12 在 50 单位外就让 64–90% 像素取固定 uSky，",
+        "  // 远处江面像一块奶油色塑料板。这里压低权重并提高指数，保留深水底色。",
+        "  float fres = pow(1.0 - max(dot(V, n), 0.0), 4.0);",
         "  vec3 base = mix(uDeep, uShallow, fbm(p*1.3 - drift*0.5));",
-        "  vec3 col = mix(base, uSky, clamp(fres*0.85 + 0.12, 0.0, 1.0));",
+        "  vec3 col = mix(base, uSky, clamp(fres * 0.55 + 0.05, 0.0, 0.62));",
         "  vec3 R = reflect(-uSunDir, n);",
         "  float spec = pow(max(dot(R, V), 0.0), 240.0);",
         "  col += uSunCol * spec * (1.0 - uNight*0.7) * 0.8;",
@@ -561,7 +574,11 @@
         "    col += vec3(0.9,0.95,0.95) * ring * uRain * 0.35;",
         "  }",
         "  col = mix(col, col*0.35 + vec3(0.02,0.05,0.08), uNight);",
-        "  gl_FragColor = vec4(col, 0.92);",
+        "  // 距离雾：远处江/湖与场景雾同色淡出，不再白到地平线",
+        "  float dist = length(cameraPosition - vWorld);",
+        "  float fogF = smoothstep(uFogNear, uFogFar, dist);",
+        "  col = mix(col, uFogColor, fogF);",
+        "  gl_FragColor = vec4(col, mix(0.92, 1.0, fogF));",
         "}"
       ].join("\n")
     });
@@ -593,15 +610,32 @@
       buildLegacyWaterBand();
     }
 
-    // 主要湖泊：圆形水面
+    // 主要湖泊：数据驱动（W3 契约）。data.js 给 PARKS 增加显式 lakes:[{x,y,rx,ry}]
+    // （世界坐标/世界单位）后，3D 水面与 world.js 的 isWater 使用同一份湖面几何；
+    // 旧数据无 lakes 字段时回退原来的三湖圆，避免旧档位水面消失。
     (D.PARKS || []).forEach(p => {
-      if (["liuhua", "yuexiu", "haizhu-lake"].indexOf(p.id) < 0) return;
-      const cg = new T.CircleGeometry(Math.min(p.rx, p.ry) * 0.7, 32);
-      cg.rotateX(-Math.PI / 2);
-      const lake = new T.Mesh(cg, waterMat);
-      lake.position.set(p.x, 0.35, p.y);
-      scene.add(lake);
-      waterMeshes.push(lake);
+      const lakes = Array.isArray(p.lakes) ? p.lakes : null;
+      if (lakes && lakes.length) {
+        lakes.forEach(lk => {
+          if (!lk || !isNum(lk.x) || !isNum(lk.y)) return;
+          const rx = isNum(lk.rx) ? lk.rx : (isNum(lk.r) ? lk.r : 30);
+          const ry = isNum(lk.ry) ? lk.ry : rx;
+          const cg = new T.CircleGeometry(1, 40);
+          cg.rotateX(-Math.PI / 2);
+          const lake = new T.Mesh(cg, waterMat);
+          lake.position.set(lk.x, 0.35, lk.y);
+          lake.scale.set(rx, 1, ry);
+          scene.add(lake);
+          waterMeshes.push(lake);
+        });
+      } else if (["liuhua", "yuexiu", "haizhu-lake"].indexOf(p.id) >= 0) {
+        const cg = new T.CircleGeometry(Math.min(p.rx, p.ry) * 0.7, 32);
+        cg.rotateX(-Math.PI / 2);
+        const lake = new T.Mesh(cg, waterMat);
+        lake.position.set(p.x, 0.35, p.y);
+        scene.add(lake);
+        waterMeshes.push(lake);
+      }
     });
   }
 
@@ -619,225 +653,255 @@
     u.uDeep.value.copy(C.waterDeepDay).lerp(C.waterDeepNight, night);
     // 太阳方向用纯昼夜方向（阴影跟随会平移 sun.position，直接取会混入玩家坐标）
     if (sun) u.uSunDir.value.set(sunDir.x, sunDir.y, sunDir.z);
+    // 距离雾与场景 Fog 同步（与天空/建筑/树的雾一致，远处水面不再“白到地平线”）
+    if (scene && scene.fog) {
+      u.uFogColor.value.copy(scene.fog.color);
+      u.uFogNear.value = scene.fog.near;
+      u.uFogFar.value = scene.fog.far;
+    }
   }
 
   // ---------------------------------------------------------
-  // 立面纹理图集：4 风格 × 4 楼层档 × 3 变体 = 48 格，
-  // 每格 128×256（白天 + 夜晚发光各一张 1024×1024）。
-  // 每栋楼按自身高度选楼层档、按宽度选变体，UV 重采样到所属格，
-  // 窗户物理尺寸约 1.2m 宽 × 1.5m 高，不共用拉伸纹理。
+  // 立面纹理图集（M9）：旧实现每格固定画 [3,5,8,12] 行、再整格拉伸到楼身，
+  // 226 单位的高塔只画 12 层 ≈ 9.4 m/层、窗高 4.7 m。现在改为「一层模块」：
+  //   图集每格 = 1 层（2 个开间），物理尺度 12 单位宽 × 6 单位高（2 单位 = 1 m）；
+  //   每栋楼按 floors = round(h/6) 计算层数，在材质里用 per-instance
+  //   instanceTile = (round(w/12), 楼层数) 在格内平铺，
+  // 于是层高/窗尺寸与楼高无关地被归一（窗约 3.1 × 2.8 世界单位），
+  // 高塔真的画出 ~38 层，矮楼 2–7 层。
+  // 图集：上 12 格（row0-1）标准层 4 风格 × 3 变体；下 12 格（row1-2）首层商铺/大堂。
+  // 白天 + 夜晚各一张 1024×768。
   // ---------------------------------------------------------
   const WALL_STYLE_ORDER = ["old", "village", "mixed", "modern"];
   const WALL_CELL_W = 128;
   const WALL_CELL_H = 256;
   const WALL_ATLAS_COLS = 8;
-  const WALL_ATLAS_ROWS = 6;
+  const WALL_ATLAS_ROWS = 3;
+  const WALL_TILE_W = 12;  // 一个图集格 = 12 世界单位宽（2 开间 × 6）
+  const WALL_TILE_H = 6;   // 一个图集格 = 6 世界单位高（1 层）
   let wallAtlasTex = null;
   let wallAtlasNightTex = null;
 
-  function wallCellFor(c, h, i) {
-    const styleIdx = WALL_STYLE_ORDER.indexOf(wallStyleOf(zoneOf(c)));
-    const floors = Math.max(2, Math.round(h / 6));
-    const tier = floors <= 4 ? 0 : floors <= 7 ? 1 : floors <= 13 ? 2 : 3;
-    const variant = Math.floor(hash(i * 6.1 + 3) * 3);
-    const cell = (styleIdx < 0 ? 0 : styleIdx) * 12 + tier * 3 + variant;
-    return {
-      col: cell % WALL_ATLAS_COLS,
-      row: Math.floor(cell / WALL_ATLAS_COLS),
-      tier: tier
-    };
+  function wallTileCell(styleIdx, variant, ground) {
+    const idx = (styleIdx < 0 ? 0 : styleIdx) * 3 + (variant % 3);
+    const cell = (ground ? 12 : 0) + idx;
+    return { col: cell % WALL_ATLAS_COLS, row: Math.floor(cell / WALL_ATLAS_COLS) };
   }
 
-  function paintWallCell(g, ox, oy, style, tier, variant, night) {
-    const rnd = (n) => hash(n * 9.13 + style * 17.7 + tier * 5.3 + variant * 2.9 + (night ? 77 : 0));
+  function paintWallTile(g, ox, oy, style, variant, night, ground) {
     const cw = WALL_CELL_W, ch = WALL_CELL_H;
-    const rows = [3, 5, 8, 12][tier];
-    const cols = [3, 4, 4, 5][tier];
-    const floorH = ch / rows;
-    const colW = cw / cols;
-    const shopH = Math.min(46, floorH * 1.15);
-
+    const rnd = (n) => hash(n * 9.13 + style * 17.7 + variant * 5.3 + (ground ? 131.7 : 0) + (night ? 77 : 0));
+    const bayW = cw / 2;
+    // 打底：左上角 4×4 必须是纯墙色（盒子顶面 UV 采样这里）
     if (night) {
-      g.fillStyle = "#000000";
+      g.fillStyle = "#050607";
       g.fillRect(ox, oy, cw, ch);
     } else {
       g.fillStyle = "#ffffff";
       g.fillRect(ox, oy, cw, ch);
-      // 底色轻微分区（配合实例色）
       g.fillStyle = "rgba(120,105,80,.05)";
       g.fillRect(ox, oy, cw, ch);
+      // 楼层线（每格底 = 一层楼板）
+      g.fillStyle = "rgba(88,76,56,.13)";
+      g.fillRect(ox, oy + ch - 4, cw, 4);
+      g.fillStyle = "rgba(255,252,244,.35)";
+      g.fillRect(ox, oy + ch - 5, cw, 1);
     }
-
-    const winW = colW * 0.52;
-    const winH = floorH * 0.5;
-
-    for (let r = 0; r < rows; r++) {
-      const yTop = oy + ch - (r + 1) * floorH; // 从地面层往上画
-      const isGround = r === 0;
-      if (!night) {
-        // 楼层线
-        g.fillStyle = "rgba(88,76,56,.12)";
-        g.fillRect(ox, yTop + floorH - 1.5, cw, 1.5);
+    if (ground) {
+      // 首层：上 20% 招牌带 + 雨棚 + 玻璃/卷帘，物理上正好一层楼高
+      const signH = Math.round(ch * 0.2);
+      const awnH = Math.round(ch * 0.055);
+      if (night) {
+        const lit = rnd(91) < 0.72;
+        if (lit) {
+          g.fillStyle = ["#ffd98f", "#ffe4b0", "#d8e6f0"][variant];
+          g.fillRect(ox + 4, oy + 4, cw - 8, Math.round(signH * 0.55));
+          g.fillStyle = "rgba(255,225,160,.5)";
+          g.fillRect(ox + 8, oy + signH + 4, cw - 16, Math.round(ch * 0.14));
+          g.fillStyle = "rgba(255,220,150,.26)";
+          g.fillRect(ox + 6, oy + signH + Math.round(ch * 0.36), bayW - 12, Math.round(ch * 0.34));
+          g.fillRect(ox + bayW + 6, oy + signH + Math.round(ch * 0.36), bayW - 12, Math.round(ch * 0.34));
+        }
+        return;
       }
-      if (isGround) {
-        // 首层：店铺招牌位 + 门
+      // 招牌底色（旧木/墨绿/赭石三变体）
+      g.fillStyle = ["#4a4038", "#3a4438", "#5a4a3a"][variant];
+      g.fillRect(ox + 1, oy + 1, cw - 2, signH);
+      // 招牌字块（抽象笔画，规避每栋楼重复真字）
+      g.fillStyle = "rgba(240,236,224,.85)";
+      for (let i = 0; i < 5; i++) {
+        const bw2 = 6 + rnd(i * 3 + 1) * 10;
+        g.fillRect(ox + 12 + i * 22, oy + Math.round(signH * 0.32), bw2, Math.round(signH * 0.3));
+      }
+      // 雨棚
+      g.fillStyle = ["rgba(164,64,44,.75)", "rgba(58,98,82,.7)", "rgba(176,130,52,.75)"][variant];
+      g.fillRect(ox, oy + signH, cw, awnH);
+      // 玻璃/卷帘
+      const glassY = oy + signH + awnH;
+      const glassH = oy + ch - 6 - glassY;
+      g.fillStyle = style === 1 ? "#5a5a50" : "#3c4a48";
+      g.fillRect(ox, glassY, cw, glassH);
+      g.fillStyle = "rgba(180,205,200,.18)";
+      for (let i = 0; i < 6; i++) {
+        g.fillRect(ox + 6 + i * 21, glassY + 6, 5, glassH - 12);
+      }
+      // 卷帘横条（village）/ 玻璃分格（其他）
+      g.fillStyle = "rgba(30,36,34,.8)";
+      g.fillRect(ox + bayW - 2, glassY, 4, glassH);
+      if (style === 1) {
+        g.strokeStyle = "rgba(30,32,28,.5)";
+        g.lineWidth = 1;
+        for (let y = glassY + 8; y < glassY + glassH; y += 9) {
+          g.beginPath(); g.moveTo(ox, y); g.lineTo(ox + cw, y); g.stroke();
+        }
+      } else if (style === 3) {
+        // 现代大堂：整面玻璃 + 竖梃
+        g.fillStyle = "rgba(150,175,180,.22)";
+        g.fillRect(ox, glassY, cw, glassH);
+        g.fillStyle = "rgba(230,240,242,.3)";
+        for (let i = 0; i < 4; i++) g.fillRect(ox + 8 + i * 31, glassY + 4, 2, glassH - 8);
+      }
+      return;
+    }
+    // 标准层：2 个开间
+    for (let b = 0; b < 2; b++) {
+      const bx = ox + b * bayW;
+      if (style === 3) {
+        // 玻璃幕墙：整开间玻璃带 + 竖梃
         if (!night) {
-          g.fillStyle = "rgba(70,60,44,.18)";
-          g.fillRect(ox + 4, yTop + 3, cw - 8, shopH * 0.42);
-          g.fillStyle = "rgba(255,252,244,.5)";
-          g.fillRect(ox + 6, yTop + 5, cw - 12, shopH * 0.3);
-          // 招牌色块（变体决定色调）
-          const signTones = ["rgba(164,64,44,.55)", "rgba(58,98,82,.5)", "rgba(176,130,52,.55)"];
-          g.fillStyle = signTones[variant];
-          g.fillRect(ox + 8, yTop + 6, cw * 0.42, shopH * 0.22);
-          // 门
-          g.fillStyle = "rgba(48,42,32,.5)";
-          g.fillRect(ox + cw * 0.62, yTop + shopH * 0.3, cw * 0.2, floorH - shopH * 0.32);
-        } else {
-          // 夜里招牌灯 + 门缝光
-          if (rnd(r * 31 + 7) < 0.7) {
-            g.fillStyle = rnd(r * 31 + 8) < 0.5 ? "#ffd98f" : "#ffe4b0";
-            g.fillRect(ox + 8, yTop + 6, cw * 0.42, shopH * 0.22);
-          }
-          g.fillStyle = "rgba(255,220,150,.5)";
-          g.fillRect(ox + cw * 0.62, yTop + shopH * 0.3, cw * 0.2, floorH - shopH * 0.32);
+          g.fillStyle = "rgba(122,150,158,.42)";
+          g.fillRect(bx + 3, oy + 14, bayW - 6, ch - 44);
+          g.fillStyle = "rgba(230,240,242,.25)";
+          g.fillRect(bx + 5, oy + 16, bayW * 0.3, ch - 48);
+          g.fillStyle = "rgba(40,52,56,.4)";
+          g.fillRect(bx + bayW * 0.5 - 1, oy + 12, 2.4, ch - 28);
+          g.fillStyle = "rgba(60,70,68,.3)";
+          g.fillRect(bx + 2, oy + 8, bayW - 4, 3);
+        } else if (rnd(b * 17 + 3) < 0.5) {
+          g.fillStyle = rnd(b * 13 + 4) < 0.5 ? "#d8e6f0" : "#ffe9b8";
+          g.fillRect(bx + 3, oy + 14, bayW - 6, ch - 44);
         }
         continue;
       }
-      for (let cIdx = 0; cIdx < cols; cIdx++) {
-        const x = ox + cIdx * colW + (colW - winW) / 2;
-        const y = yTop + floorH * 0.22;
-        const lit = rnd(r * 13 + cIdx * 7 + 1) < 0.55;
-        if (style === 3) {
-          // 玻璃幕墙：整层玻璃带 + 竖梃
-          if (!night) {
-            g.fillStyle = "rgba(122,150,158,.42)";
-            g.fillRect(ox + cIdx * colW + 1, yTop + 2, colW - 2, floorH - 4);
-            g.fillStyle = "rgba(230,240,242,.28)";
-            g.fillRect(ox + cIdx * colW + 2, yTop + 3, colW * 0.3, floorH - 6);
-            g.fillStyle = "rgba(40,52,56,.4)";
-            g.fillRect(ox + cIdx * colW, yTop, 1.4, floorH);
-          } else if (lit) {
-            g.fillStyle = rnd(r * 13 + cIdx * 7 + 2) < 0.5 ? "#d8e6f0" : "#ffe9b8";
-            g.fillRect(ox + cIdx * colW + 2, yTop + 3, colW - 4, floorH - 6);
-          }
-          continue;
+      const winW = bayW * 0.52, winH = ch * 0.46;
+      const wx = bx + (bayW - winW) / 2, wy = oy + ch * 0.24;
+      if (night) {
+        if (rnd(b * 13 + 7) < 0.52) {
+          g.fillStyle = rnd(b * 11 + 9) < 0.5 ? "#ffd98f" : "#ffe9b8";
+          g.fillRect(wx, wy, winW, winH);
+          g.fillStyle = "rgba(0,0,0,.3)";
+          g.fillRect(wx + winW / 2 - 1, wy, 1.6, winH);
+        } else {
+          g.fillStyle = "#0c1014";
+          g.fillRect(wx, wy, winW, winH);
         }
-        if (night) {
-          if (lit) {
-            g.fillStyle = rnd(r * 13 + cIdx * 7 + 3) < 0.5 ? "#ffd98f" : "#ffe9b8";
-            g.fillRect(x, y, winW, winH);
-            g.fillStyle = "rgba(0,0,0,.3)";
-            g.fillRect(x + winW / 2 - 0.8, y, 1.6, winH);
-          } else {
-            g.fillStyle = "#0c1014";
-            g.fillRect(x, y, winW, winH);
-          }
-          continue;
+        continue;
+      }
+      // 白天窗
+      g.fillStyle = "rgba(56,66,60,.4)";
+      g.fillRect(wx, wy, winW, winH);
+      g.fillStyle = "rgba(208,220,216,.22)";
+      g.fillRect(wx + 1.5, wy + 1.5, winW - 3, winH * 0.28);
+      g.fillStyle = "rgba(255,255,255,.5)";
+      g.fillRect(wx - 1.5, wy + winH, winW + 3, 2.2);
+      if (style === 0) {
+        // 老城：防盗网 + 水渍
+        g.strokeStyle = "rgba(40,40,38,.35)";
+        g.lineWidth = 0.7;
+        for (let gx = wx + 2; gx < wx + winW; gx += 4) {
+          g.beginPath(); g.moveTo(gx, wy); g.lineTo(gx, wy + winH); g.stroke();
         }
-        // 白天窗
-        g.fillStyle = "rgba(56,66,60,.4)";
-        g.fillRect(x, y, winW, winH);
-        g.fillStyle = "rgba(208,220,216,.22)";
-        g.fillRect(x + 1.5, y + 1.5, winW - 3, winH * 0.28);
-        g.fillStyle = "rgba(255,255,255,.5)";
-        g.fillRect(x - 1.5, y + winH, winW + 3, 2);
-        if (style === 0) {
-          // 老城：防盗网 + 水渍
-          g.strokeStyle = "rgba(40,40,38,.35)";
-          g.lineWidth = 0.7;
-          for (let gx = x + 2; gx < x + winW; gx += 4) {
-            g.beginPath(); g.moveTo(gx, y); g.lineTo(gx, y + winH); g.stroke();
-          }
-          if (rnd(r * 13 + cIdx * 7 + 4) < 0.3) {
-            g.fillStyle = "rgba(96,84,60,.12)";
-            g.fillRect(x - 1, y + winH + 2, winW + 2, floorH * 0.3);
-          }
+        if (rnd(b * 13 + 4) < 0.3) {
+          g.fillStyle = "rgba(96,84,60,.12)";
+          g.fillRect(wx - 1, wy + winH + 3, winW + 2, ch * 0.14);
         }
-        if (style === 1) {
-          // 握手楼：密集防盗网 + 空调外机
-          g.strokeStyle = "rgba(44,42,40,.4)";
-          g.lineWidth = 0.7;
-          g.strokeRect(x - 1.5, y - 1.5, winW + 3, winH + 3);
-          if (rnd(r * 13 + cIdx * 7 + 5) < 0.45) {
-            g.fillStyle = "rgba(150,146,136,.8)";
-            g.fillRect(x + winW * 0.15, y + winH + 3, winW * 0.6, 5);
-            g.fillStyle = "rgba(70,68,62,.5)";
-            g.fillRect(x + winW * 0.2, y + winH + 4, winW * 0.5, 1.2);
-          }
-        }
-        if (style === 2 && rnd(r * 13 + cIdx * 7 + 6) < 0.5) {
-          // 混合：阳台栏杆 + 雨棚
-          g.fillStyle = "rgba(80,74,60,.35)";
-          g.fillRect(x - 2, y + winH * 0.62, winW + 4, winH * 0.38);
-          g.strokeStyle = "rgba(255,252,244,.4)";
-          g.lineWidth = 0.8;
-          for (let gx = x; gx <= x + winW; gx += 3.5) {
-            g.beginPath(); g.moveTo(gx, y + winH * 0.62); g.lineTo(gx, y + winH); g.stroke();
-          }
-          if (rnd(r * 13 + cIdx * 7 + 8) < 0.4) {
-            g.fillStyle = ["rgba(164,64,44,.4)", "rgba(58,98,82,.4)", "rgba(176,130,52,.4)"][variant];
-            g.fillRect(x - 2.5, y - 3.5, winW + 5, 3.5);
-          }
-        }
-        if (style === 0 && rnd(r * 13 + cIdx * 7 + 9) < 0.22) {
-          // 老城空调外机
+        if (rnd(b * 7 + 9) < 0.22) {
           g.fillStyle = "rgba(158,154,144,.85)";
-          g.fillRect(x + winW + 1, y + winH * 0.4, 6, 5);
+          g.fillRect(wx + winW + 1, wy + winH * 0.4, 6, 5);
         }
       }
-    }
-    if (!night) {
-      // 顶部女儿墙阴影
-      g.fillStyle = "rgba(70,60,44,.16)";
-      g.fillRect(ox, oy, cw, 3);
+      if (style === 1) {
+        // 握手楼：密集防盗网 + 空调外机
+        g.strokeStyle = "rgba(44,42,40,.4)";
+        g.lineWidth = 0.7;
+        g.strokeRect(wx - 1.5, wy - 1.5, winW + 3, winH + 3);
+        if (rnd(b * 13 + 5) < 0.5) {
+          g.fillStyle = "rgba(150,146,136,.8)";
+          g.fillRect(wx + winW * 0.15, wy + winH + 3, winW * 0.6, 5);
+          g.fillStyle = "rgba(70,68,62,.5)";
+          g.fillRect(wx + winW * 0.2, wy + winH + 4, winW * 0.5, 1.2);
+        }
+        if (rnd(b * 9 + 2) < 0.35) {
+          g.fillStyle = "rgba(170,168,158,.8)";
+          g.fillRect(wx - 7, wy + winH * 0.5, 5, 7);
+        }
+      }
+      if (style === 2) {
+        // 混合：阳台栏杆 + 雨棚
+        g.fillStyle = "rgba(80,74,60,.35)";
+        g.fillRect(wx - 2, wy + winH * 0.62, winW + 4, winH * 0.38);
+        g.strokeStyle = "rgba(255,252,244,.4)";
+        g.lineWidth = 0.8;
+        for (let gx = wx; gx <= wx + winW; gx += 3.5) {
+          g.beginPath(); g.moveTo(gx, wy + winH * 0.62); g.lineTo(gx, wy + winH); g.stroke();
+        }
+        if (rnd(b * 13 + 8) < 0.4) {
+          g.fillStyle = ["rgba(164,64,44,.4)", "rgba(58,98,82,.4)", "rgba(176,130,52,.4)"][variant];
+          g.fillRect(wx - 2.5, wy - 3.5, winW + 5, 3.5);
+        }
+      }
     }
   }
 
   function makeWallAtlas(night) {
     const c = document.createElement("canvas");
     c.width = WALL_ATLAS_COLS * WALL_CELL_W;   // 1024
-    c.height = WALL_ATLAS_ROWS * WALL_CELL_H;  // 1536
+    c.height = WALL_ATLAS_ROWS * WALL_CELL_H;  // 768
     const g = c.getContext("2d");
     g.fillStyle = night ? "#000000" : "#ffffff";
     g.fillRect(0, 0, c.width, c.height);
     WALL_STYLE_ORDER.forEach((style, si) => {
-      for (let tier = 0; tier < 4; tier++) {
-        for (let variant = 0; variant < 3; variant++) {
-          const cell = si * 12 + tier * 3 + variant;
-          const col = cell % WALL_ATLAS_COLS;
-          const row = Math.floor(cell / WALL_ATLAS_COLS);
-          paintWallCell(g, col * WALL_CELL_W, row * WALL_CELL_H, si, tier, variant, night);
-        }
+      for (let variant = 0; variant < 3; variant++) {
+        let cell = wallTileCell(si, variant, false);
+        paintWallTile(g, cell.col * WALL_CELL_W, cell.row * WALL_CELL_H, si, variant, night, false);
+        cell = wallTileCell(si, variant, true);
+        paintWallTile(g, cell.col * WALL_CELL_W, cell.row * WALL_CELL_H, si, variant, night, true);
       }
     });
     const tex = new T.CanvasTexture(c);
     tex.encoding = T.sRGBEncoding;
-    tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     tex.minFilter = T.LinearMipmapLinearFilter;
     tex.magFilter = T.LinearFilter;
     tex.generateMipmaps = true;
     return tex;
   }
 
-  // 每实例 UV 偏移：把整面墙映射到所属图集格；顶/底面采样格内纯色角落。
-  function patchAtlasUv(material) {
+  // 每实例 UV：instanceUv = 图集格原点；instanceTile = 格内平铺次数（横向开间数、纵向层数）。
+  // 侧立面 vUv = 格原点 + fract(uv * tile) × 格尺寸 → 层高/窗宽与楼高无关，物理尺寸归一；
+  // 顶/底面采样格内左上角纯墙色。fract 在格内周期连续（图案本身周期重复）。
+  function patchTileUv(material) {
     material.onBeforeCompile = (shader) => {
-      shader.vertexShader = "attribute vec2 instanceUv;\n" + shader.vertexShader;
+      shader.uniforms.uWallCell = { value: new T.Vector2(1 / WALL_ATLAS_COLS, 1 / WALL_ATLAS_ROWS) };
+      shader.vertexShader = "attribute vec2 instanceUv;\nattribute vec2 instanceTile;\nuniform vec2 uWallCell;\n" + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         "#include <uv_vertex>",
         [
           "#include <uv_vertex>",
           "#ifdef USE_INSTANCING",
-          "  vec2 auv = instanceUv;",
-          "  if (abs(normal.y) > 0.5) { auv += vec2(0.004, 0.004); }",
-          "  else { auv += uv * vec2(0.117, 0.158); }",
-          "  vUv = auv;",
+          "  if (abs(normal.y) > 0.5) {",
+          "    vUv = instanceUv + vec2(0.012, 0.012) * uWallCell;",
+          "  } else {",
+          "    vec2 tileUv = fract(uv * instanceTile);",
+          "    tileUv = clamp(tileUv, vec2(0.004), vec2(0.996));",
+          "    vUv = instanceUv + tileUv * uWallCell;",
+          "  }",
           "#endif"
         ].join("\n")
       );
     };
   }
+
 
   // ---------------------------------------------------------
   // 建筑高度 / 配色分区（2015–2017 广州）
@@ -947,12 +1011,17 @@
     "citic": { w: 44, h: 30 }
   };
 
+  // 地标专属体量允许的视觉外扩上限（M2）：
+  // 视觉平面尺寸 = collider 实际尺寸 × ≤1.5，绝不再按 LM_TARGET_SIZE 硬放大到 8–86 倍，
+  // 否则「看得见的楼」比碰撞盒大几十倍 → 出生点站在广州站体量里、能穿墙。
+  const LM_EXPAND_MAX = 1.5;
+
   function lmVisualRect(c, tag) {
     const t = LM_TARGET_SIZE[tag];
     if (!t) return { x: c.x, y: c.y, w: c.w, h: c.h, tag: tag };
-    // 真实 footprint 已大于目标时保持原尺寸（不缩小），只补小尺寸
-    const w = Math.max(c.w, t.w);
-    const h = Math.max(c.h, t.h);
+    // 目标尺寸只作参考：最多比 collider 外扩 1.5 倍；真实 footprint 更大时保持原尺寸
+    const w = Math.max(c.w, Math.min(t.w, c.w * LM_EXPAND_MAX));
+    const h = Math.max(c.h, Math.min(t.h, c.h * LM_EXPAND_MAX));
     return { x: c.x + (c.w - w) / 2, y: c.y + (c.h - h) / 2, w: w, h: h, tag: tag };
   }
 
@@ -1096,6 +1165,111 @@
     "cbd", "cbd-tower-a", "cbd-tower-b", "cbd-tower-c", "cbd-tower-d",
     "citic"
   ]);
+
+  // ---------------------------------------------------------
+  // 地标「视觉体量 / 广场抠图」布局（纯数据，不建 Mesh）。
+  // 供 buildBuildings 与 world.js 碰撞掩膜共用，保证「3D 剔掉的楼」=「碰撞清掉的楼」，
+  // 不再出现「看不见的楼挡路」（M3）。可在 View3D.build() 之前调用（world.js M.build 时）。
+  // ---------------------------------------------------------
+  function computeLandmarkLayout(raw) {
+    const marks = {};
+    let tower = null;
+    let shamianRect = null;
+    const generic = [];
+    (raw || []).forEach(c => {
+      if (!c || !isNum(c.w) || !isNum(c.h) || c.w <= 0 || c.h <= 0) return;
+      const tag = canonicalTag(c.tag);
+      if (tag === "canton-tower") {
+        if (!tower || c.w * c.h > tower.w * tower.h) tower = c;
+        return;
+      }
+      if (tag === "shamian") {
+        // 沙面：交给专属欧式街区构建器（不再走通用盒楼）
+        if (!shamianRect || c.w * c.h > shamianRect.w * shamianRect.h) shamianRect = c;
+        return;
+      }
+      if (LM_TAGS.has(tag)) {
+        const prev = marks[tag];
+        if (!prev || c.w * c.h > prev.w * prev.h) {
+          marks[tag] = { x: c.x, y: c.y, w: c.w, h: c.h, tag: tag };
+        }
+        return;
+      }
+      generic.push(c);
+    });
+    // 视觉平面尺寸 = collider × ≤1.5（M2）
+    const vmarks = {};
+    Object.keys(marks).forEach(tag => { vmarks[tag] = lmVisualRect(marks[tag], tag); });
+    const vrects = Object.keys(vmarks).map(k => vmarks[k]);
+    if (tower) vrects.push(lmVisualRect(tower, "canton-tower"));
+    const lmPlazas = [];
+    Object.keys(vmarks).forEach(tag => {
+      const r = vmarks[tag];
+      const span = Math.max(r.w, r.h);
+      if (span > 0 && span <= 132) {
+        lmPlazas.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, r: span * 0.5 + 22 });
+      }
+    });
+    // 北京路牌坊：两柱之间的门洞也剔掉填充楼
+    if (vmarks["arch-pillar-l"] && vmarks["arch-pillar-r"]) {
+      const l = vmarks["arch-pillar-l"], r = vmarks["arch-pillar-r"];
+      const x0 = Math.min(l.x, r.x) - 24, y0 = Math.min(l.y, r.y) - 14;
+      const x1 = Math.max(l.x + l.w, r.x + r.w) + 24, y1 = Math.max(l.y + l.h, r.y + r.h) + 14;
+      vrects.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    }
+    function insideLandmark(c) {
+      const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+      for (let i = 0; i < vrects.length; i++) {
+        const r = vrects[i];
+        if (!r || r.w <= 2 || r.h <= 2) continue;
+        if (cx > r.x - 1 && cx < r.x + r.w + 1 && cy > r.y - 1 && cy < r.y + r.h + 1) return true;
+      }
+      for (let i = 0; i < lmPlazas.length; i++) {
+        const p = lmPlazas[i];
+        const dx = cx - p.x, dy = cy - p.y;
+        if (dx * dx + dy * dy < p.r * p.r) return true;
+      }
+      return false;
+    }
+    // 会被 3D 剔掉的填充楼 collider（用于 world.js 清碰撞掩膜）
+    const genericList = dedupeColliders(generic);
+    const hiddenBuildings = [];
+    genericList.forEach(c => {
+      const tag = canonicalTag(c.tag);
+      if (tag === "huacheng" || tag === "plaza" || tag === "shamian") return;
+      if (insideLandmark(c)) {
+        hiddenBuildings.push({ x: c.x, y: c.y, w: c.w, h: c.h, tag: tag });
+      }
+    });
+    return {
+      marks: marks, vmarks: vmarks, vrects: vrects, plazas: lmPlazas,
+      hiddenBuildings: hiddenBuildings, genericList: genericList, insideLandmark: insideLandmark,
+      tower: tower, shamianRect: shamianRect
+    };
+  }
+
+  // 牌坊柱 collider 布局（M8）：世界.js 采用后，视觉与碰撞同源。
+  // 北京路两柱 x=lm.x±23（柱 2.6×9，门洞净宽 43.4）；中大两柱 x=lm.x±6.9（柱 1.8×4.5，
+  // 门洞净宽 12，中间匾额在 18 单位高、不需要地面实心块）。返回 collider 矩形数组。
+  function gateColliders() {
+    const out = { arch: [], zhongda: [] };
+    const lms = D.LANDMARKS || [];
+    const bj = lms.find(l => l && l.id === "beijing-road");
+    if (bj && isNum(bj.x) && isNum(bj.y)) {
+      const depth = Math.max(6, (bj.footprint && bj.footprint.h) ? bj.footprint.h : 9);
+      [["arch-pillar-l", -23], ["arch-pillar-r", 23]].forEach(entry => {
+        out.arch.push({ x: bj.x + entry[1] - 1.3, y: bj.y - depth / 2, w: 2.6, h: depth, tag: entry[0] });
+      });
+    }
+    const zd = lms.find(l => l && l.id === "zhongda");
+    if (zd && isNum(zd.x) && isNum(zd.y)) {
+      const depth = Math.max(4.5, (zd.footprint && zd.footprint.h) ? zd.footprint.h : 4.5);
+      [["zhongda-pillar-l", -6.9], ["zhongda-pillar-r", 6.9]].forEach(entry => {
+        out.zhongda.push({ x: zd.x + entry[1] - 0.9, y: zd.y - depth / 2, w: 1.8, h: depth, tag: entry[0] });
+      });
+    }
+    return out;
+  }
 
   // ---------------------------------------------------------
   // 通用「按材质分组合并几何」工具（沙面街区 / 地铁站体共用）。
@@ -1641,67 +1815,36 @@
 
   function buildBuildings() {
     const raw = (M.getColliders ? M.getColliders() : []) || [];
-    const marks = {};
-    let tower = null;
-    let shamianRect = null;
-    const generic = [];
-    raw.forEach(c => {
-      if (!c || !isNum(c.w) || !isNum(c.h) || c.w <= 0 || c.h <= 0) return;
-      const tag = canonicalTag(c.tag);
-      if (tag === "canton-tower") {
-        if (!tower || c.w * c.h > tower.w * tower.h) tower = c;
-        return;
-      }
-      if (tag === "shamian") {
-        // 沙面：交给专属欧式街区构建器（不再走通用盒楼）
-        if (!shamianRect || c.w * c.h > shamianRect.w * shamianRect.h) shamianRect = c;
-        return;
-      }
-      if (LM_TAGS.has(tag)) {
-        const prev = marks[tag];
-        if (!prev || c.w * c.h > prev.w * prev.h) {
-          marks[tag] = { x: c.x, y: c.y, w: c.w, h: c.h, tag: tag };
+    const layout = computeLandmarkLayout(raw);
+    const marks = layout.marks;
+    const vmarks = layout.vmarks;
+    const vrects = layout.vrects;
+    const tower = layout.tower;
+    const shamianRect = layout.shamianRect;
+    const lmPlazas = layout.plazas;
+    const insideLandmark = layout.insideLandmark;
+    // 牌坊柱：视觉直接读 collider 的 AABB（柱心/尺寸=碰撞），M8「看得见柱子能穿、
+    // 看不见门洞是墙」从根上消除；世界.js 侧用 View3D.gateColliders() 生成的柱摆位。
+    const gateCols = {};
+    ["arch-pillar-l", "arch-pillar-r", "zhongda-pillar-l", "zhongda-pillar-r"].forEach(tag => {
+      raw.forEach(c => {
+        if (!c || canonicalTag(c.tag) !== tag) return;
+        if (!gateCols[tag] || c.w * c.h > gateCols[tag].w * gateCols[tag].h) {
+          gateCols[tag] = { x: c.x, y: c.y, w: c.w, h: c.h, tag: tag };
         }
-        return;
-      }
-      generic.push(c);
+      });
     });
-
-    // 地标体量视觉平面尺寸（真实 footprint 可能只有几个单位，按 2015 街区尺度放大）
-    const vmarks = {};
-    Object.keys(marks).forEach(tag => { vmarks[tag] = lmVisualRect(marks[tag], tag); });
-    const vrects = Object.keys(vmarks).map(k => vmarks[k]);
-    if (tower) vrects.push(lmVisualRect(tower, "canton-tower"));
-    // 中小地标周围清出小广场：保证在地面行走时能看见地标体量（2015 广州的
-    // 纪念堂/教堂/海关/五羊等前面本来就有广场或空场，不是贴脸握手楼）。
-    const lmPlazas = [];
-    Object.keys(vmarks).forEach(tag => {
-      const r = vmarks[tag];
-      const span = Math.max(r.w, r.h);
-      if (span > 0 && span <= 132) {
-        lmPlazas.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, r: span * 0.5 + 22 });
-      }
-    });
-    // 北京路牌坊：两柱之间的门洞也剔掉填充楼
-    if (vmarks["arch-pillar-l"] && vmarks["arch-pillar-r"]) {
-      const l = vmarks["arch-pillar-l"], r = vmarks["arch-pillar-r"];
-      const x0 = Math.min(l.x, r.x) - 24, y0 = Math.min(l.y, r.y) - 14;
-      const x1 = Math.max(l.x + l.w, r.x + r.w) + 24, y1 = Math.max(l.y + l.h, r.y + r.h) + 14;
-      vrects.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
-    }
-    function insideLandmark(c) {
-      const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
-      for (let i = 0; i < vrects.length; i++) {
-        const r = vrects[i];
-        if (!r || r.w <= 2 || r.h <= 2) continue;
-        if (cx > r.x - 1 && cx < r.x + r.w + 1 && cy > r.y - 1 && cy < r.y + r.h + 1) return true;
-      }
-      for (let i = 0; i < lmPlazas.length; i++) {
-        const p = lmPlazas[i];
-        const dx = cx - p.x, dy = cy - p.y;
-        if (dx * dx + dy * dy < p.r * p.r) return true;
-      }
-      return false;
+    // 中大牌坊中心实心块在新数据里会被移除（匾额在高处），这里给体量构建器补一个
+    // 合成 mark，只用于「剔楼/广场」布局，不再有地面碰撞。
+    if (!marks["zhongda-gate"] && (gateCols["zhongda-pillar-l"] || gateCols["zhongda-pillar-r"])) {
+      const ps = [gateCols["zhongda-pillar-l"], gateCols["zhongda-pillar-r"]].filter(Boolean);
+      const x0 = Math.min.apply(null, ps.map(p => p.x));
+      const y0 = Math.min.apply(null, ps.map(p => p.y));
+      const x1 = Math.max.apply(null, ps.map(p => p.x + p.w));
+      const y1 = Math.max.apply(null, ps.map(p => p.y + p.h));
+      marks["zhongda-gate"] = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, tag: "zhongda-gate" };
+      vmarks["zhongda-gate"] = lmVisualRect(marks["zhongda-gate"], "zhongda-gate");
+      vrects.push(vmarks["zhongda-gate"]);
     }
 
     const boxes = [];
@@ -1737,7 +1880,7 @@
       return true;
     }
 
-    const genericList = dedupeColliders(generic);
+    const genericList = layout.genericList;
     genericList.forEach(c => {
       const tag = canonicalTag(c.tag);
       if (tag === "huacheng" || tag === "plaza") return;        // 广场不做楼
@@ -1756,17 +1899,26 @@
     wallAtlasTex = makeWallAtlas(false);
     wallAtlasNightTex = makeWallAtlas(true);
     wallMat = new T.MeshLambertMaterial({ map: wallAtlasTex, emissive: 0xffffff, emissiveMap: wallAtlasNightTex, emissiveIntensity: 0 });
-    patchAtlasUv(wallMat);
+    patchTileUv(wallMat);
     roofMat = new T.MeshLambertMaterial({ color: 0xffffff });
 
+    // 楼身（不含首层）+ 首层商铺两个 InstancedMesh，共用同一张平铺图集与材质。
+    // M9：floors = round(h/6)，首层单独一个模块，楼身按 (round(w/12), round(bodyH/6)) 平铺。
     const unitBox = new T.BoxGeometry(1, 1, 1);
     unitBox.translate(0, 0.5, 0); // 底部对齐 y=0
+    const shopGeo = new T.BoxGeometry(1, 1, 1);
+    shopGeo.translate(0, 0.5, 0);
     const bodies = new T.InstancedMesh(unitBox, wallMat, boxes.length);
+    const shops = new T.InstancedMesh(shopGeo, wallMat, boxes.length);
     const uvOffsets = new Float32Array(boxes.length * 2);
+    const tileCounts = new Float32Array(boxes.length * 2);
+    const shopUv = new Float32Array(boxes.length * 2);
+    const shopTiles = new Float32Array(boxes.length * 2);
     const roofGeo = new T.BoxGeometry(1, 1, 1);
     roofGeo.translate(0, 0.5, 0);
     const roofs = new T.InstancedMesh(roofGeo, roofMat, boxes.length);
     bodies.frustumCulled = false;
+    shops.frustumCulled = false;
     roofs.frustumCulled = false;
 
     const q = new T.Quaternion();
@@ -1777,15 +1929,34 @@
     const stairRooms = [];
     boxes.forEach((b, k) => {
       const c = b.c;
-      pos.set(c.x + c.w / 2, 0, c.y + c.h / 2);
-      scl.set(c.w, b.h, c.h);
+      const floors = Math.max(2, Math.round(b.h / 6));
+      const groundH = b.h / floors;
+      const bodyH = Math.max(0.6, b.h - groundH);
+      const styleIdx = WALL_STYLE_ORDER.indexOf(wallStyleOf(zoneOf(c)));
+      const variant = Math.floor(hash(b.i * 6.1 + 3) * 3);
+      const tileX = Math.max(1, Math.round(c.w / WALL_TILE_W));
+      const bodyCell = wallTileCell(styleIdx, variant, false);
+      const shopCell = wallTileCell(styleIdx, variant, true);
+      // 楼身
+      pos.set(c.x + c.w / 2, groundH, c.y + c.h / 2);
+      scl.set(c.w, bodyH, c.h);
       tmpMatrix.compose(pos, q, scl);
       bodies.setMatrixAt(k, tmpMatrix);
       bodies.setColorAt(k, tmpColor.set(paletteFor(c, b.i, false)));
-      // 每栋楼按高度/宽度选图集格
-      const cell = wallCellFor(c, b.h, b.i);
-      uvOffsets[k * 2] = (cell.col + 0.03) / WALL_ATLAS_COLS;
-      uvOffsets[k * 2 + 1] = 1 - (cell.row + 0.97) / WALL_ATLAS_ROWS;
+      uvOffsets[k * 2] = bodyCell.col / WALL_ATLAS_COLS;
+      uvOffsets[k * 2 + 1] = 1 - (bodyCell.row + 1) / WALL_ATLAS_ROWS;
+      tileCounts[k * 2] = tileX;
+      tileCounts[k * 2 + 1] = Math.max(1, Math.round(bodyH / WALL_TILE_H));
+      // 首层
+      pos.set(c.x + c.w / 2, 0, c.y + c.h / 2);
+      scl.set(c.w, groundH, c.h);
+      tmpMatrix.compose(pos, q, scl);
+      shops.setMatrixAt(k, tmpMatrix);
+      shops.setColorAt(k, tmpColor.set(paletteFor(c, b.i, false)));
+      shopUv[k * 2] = shopCell.col / WALL_ATLAS_COLS;
+      shopUv[k * 2 + 1] = 1 - (shopCell.row + 1) / WALL_ATLAS_ROWS;
+      shopTiles[k * 2] = tileX;
+      shopTiles[k * 2 + 1] = 1;
       // 屋顶薄板，稍微外扩
       pos.set(c.x + c.w / 2, b.h, c.y + c.h / 2);
       scl.set(c.w + 1.6, 1.3, c.h + 1.6);
@@ -1812,13 +1983,20 @@
       }
     });
     bodies.instanceMatrix.needsUpdate = true;
+    shops.instanceMatrix.needsUpdate = true;
     roofs.instanceMatrix.needsUpdate = true;
     if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
+    if (shops.instanceColor) shops.instanceColor.needsUpdate = true;
     if (roofs.instanceColor) roofs.instanceColor.needsUpdate = true;
     unitBox.setAttribute("instanceUv", new T.InstancedBufferAttribute(uvOffsets, 2));
+    unitBox.setAttribute("instanceTile", new T.InstancedBufferAttribute(tileCounts, 2));
+    shopGeo.setAttribute("instanceUv", new T.InstancedBufferAttribute(shopUv, 2));
+    shopGeo.setAttribute("instanceTile", new T.InstancedBufferAttribute(shopTiles, 2));
     bodies.castShadow = true;
+    shops.castShadow = true;
     roofs.castShadow = true;
     scene.add(bodies);
+    scene.add(shops);
     scene.add(roofs);
 
     // 女儿墙（实例色取自屋顶色）
@@ -1876,7 +2054,7 @@
     // 沙面欧式街区（专用构建器，先于地标体量；会填充沿街梧桐树位）
     extraTreeSpots = [];
     buildShamianStreetscape(shamianRect);
-    buildLandmarkVolumes(vmarks);
+    buildLandmarkVolumes(vmarks, gateCols);
     if (tower) buildCantonTower(tower);
   }
 
@@ -1884,17 +2062,25 @@
   // + 观景台 + 天线桅杆；夜间网格流动彩虹灯光。
   let towerNightUniform = null;
   let gridMatRef = null;
+  let towerDebug = null;
   function buildCantonTower(c) {
     const cx = c.x + c.w / 2;
     const cz = c.y + c.h / 2;
-    const bodyH = 226;             // 主塔身（约454m缩放）
-    const N = 20;                  // 斜柱数量（每方向）
-    const twist = Math.PI * 0.72;  // 总扭转角
-    const EX = 1.22;               // 椭圆 x 拉伸
-    // 半径剖面：底宽 → 腰细 → 顶略宽
+    // M15：塔身 241 > 中信 230（小蛮腰不再比中信矮）；平面按 PLAN 收分到
+    // collider 6×6 附近的合理体量（原视觉 70×44 是碰撞体的 85 倍）。
+    const bodyH = 241;
+    const PLAN = 0.55;
+    const N = 20;
+    const twist = Math.PI * 0.72;
+    const EX = 1.22;
+    const root = new T.Group();
+    root.position.set(cx, 0, cz);
+    root.scale.set(PLAN, 1, PLAN);
+    scene.add(root);
+    // 半径剖面：底宽 → 腰细 → 顶略宽（顶部 229 处再收）
     const profile = [
-      [0, 17], [22, 14.5], [52, 11], [88, 8], [112, 6.8],
-      [140, 7.6], [170, 10.5], [196, 13], [214, 14], [226, 12.5]
+      [0, 17], [24, 14.5], [56, 11], [94, 8], [120, 6.8],
+      [150, 7.6], [182, 10.5], [210, 13], [229, 14], [241, 12.5]
     ];
     function radiusAt(y) {
       for (let i = 0; i < profile.length - 1; i++) {
@@ -1914,8 +2100,8 @@
     const SEG = 24;
     const colGeo = new T.CylinderGeometry(0.32, 0.32, 1, 5, 1);
     towerNightUniform = { value: 0 };
-    const gridMat = new T.MeshLambertMaterial({ color: 0xd8ddd9, emissive: 0x1a2a33, emissiveIntensity: 0.3 });
-    gridMatRef = gridMat;
+    gridMatRef = new T.MeshLambertMaterial({ color: 0xc6d1cc, emissive: 0x1a2a33, emissiveIntensity: 0.3 });
+    const gridMat = gridMatRef;
     gridMat.onBeforeCompile = (shader) => {
       shader.uniforms.uNight = towerNightUniform;
       shader.uniforms.uTime = { value: 0 };
@@ -1959,61 +2145,75 @@
       }
     }
     cols.instanceMatrix.needsUpdate = true;
-    cols.position.set(cx, 0, cz);
-    scene.add(cols);
-    // 环梁（若干水平椭圆环）
+    cols.position.set(0, 0, 0);
+    root.add(cols);
+    // 环梁（M15）：基座碟半径收小、环梁抬到碟口之上 y=2.8，不再被基座整个包住；
+    // 其余环梁半径 = 网格半径 + 0.45，形成清晰的三级收细结构。
     const ringMat = new T.MeshLambertMaterial({ color: 0xc4cfcc, emissive: 0x2a3d46, emissiveIntensity: 0.3 });
-    [0, 40, 80, 112, 150, 190, 214, 226].forEach(y => {
-      const r = radiusAt(y);
-      const rg = new T.TorusGeometry(r, 0.4, 6, 32);
+    const dish = new T.Mesh(new T.CylinderGeometry(radiusAt(4) * 1.0, radiusAt(0) * 1.12, 2.4, 28), ringMat);
+    dish.geometry.scale(EX, 1, 1);
+    dish.position.set(0, 1.2, 0);
+    root.add(dish);
+    [2.8, 40, 80, 112, 150, 190, 214, 229, 241].forEach(y => {
+      const r = y === 2.8 ? radiusAt(0) * 1.14 : radiusAt(y) + 0.45;
+      const rg = new T.TorusGeometry(r, y === 2.8 ? 0.7 : 0.4, 6, 32);
       rg.rotateX(Math.PI / 2);
       rg.scale(EX, 1, 1);
       const ring = new T.Mesh(rg, ringMat);
-      ring.position.set(cx, y, cz);
-      scene.add(ring);
+      ring.position.set(0, y, 0);
+      root.add(ring);
     });
     // 核心筒（内部椭圆筒）
     const corePts = profile.map(p => new T.Vector2(p[1] * 0.42, p[0]));
     const coreGeo = new T.LatheGeometry(corePts, 16);
     coreGeo.scale(EX, 1, 1);
     const core = new T.Mesh(coreGeo, new T.MeshLambertMaterial({ color: 0xb8c4c2, emissive: 0x22343c, emissiveIntensity: 0.35 }));
-    core.position.set(cx, 0, cz);
-    scene.add(core);
-    // 观景台（顶部外挑环）
+    core.position.set(0, 0, 0);
+    root.add(core);
+    // 观景台（214/229 外挑环）与两层低平台
     const deck = new T.Mesh(new T.TorusGeometry(radiusAt(214) * 1.12, 1.6, 8, 32), ringMat);
     deck.geometry.rotateX(Math.PI / 2);
     deck.geometry.scale(EX, 1, 1);
-    deck.position.set(cx, 214, cz);
-    scene.add(deck);
-    // 天线桅杆 + 航空灯
-    const mast = new T.Mesh(new T.CylinderGeometry(0.4, 1.1, 74, 8), new T.MeshLambertMaterial({ color: 0x9aa5a2 }));
-    mast.position.set(cx, bodyH + 37, cz);
-    scene.add(mast);
-    const tip = new T.Mesh(new T.SphereGeometry(1.4, 8, 6), new T.MeshBasicMaterial({ color: 0xd96a4f }));
-    tip.position.set(cx, bodyH + 74, cz);
-    scene.add(tip);
-    // 观景平台增补：更低的两层胶囊形环（150/190），与顶部 214 平台呼应
+    deck.position.set(0, 214, 0);
+    root.add(deck);
     [150, 190].forEach(y => {
       const rg2 = new T.TorusGeometry(radiusAt(y) * 1.1, 1.1, 6, 28);
       rg2.rotateX(Math.PI / 2);
       rg2.scale(EX, 1, 1);
       const ring2 = new T.Mesh(rg2, ringMat);
-      ring2.position.set(cx, y, cz);
-      scene.add(ring2);
+      ring2.position.set(0, y, 0);
+      root.add(ring2);
     });
-    // 底部碟形基座
-    const baseGeo = new T.CylinderGeometry(radiusAt(2) * 1.5, radiusAt(2) * 1.7, 2.2, 24);
-    baseGeo.scale(EX, 1, 1);
-    const baseDish = new T.Mesh(baseGeo, ringMat);
-    baseDish.position.set(cx, 1.1, cz);
-    scene.add(baseDish);
-    // 天线细节：三级收细 + 白色频闪灯珠
-    const mastSec = new T.Mesh(new T.CylinderGeometry(0.5, 0.9, 8, 8), mast.material);
-    mastSec.position.set(cx, bodyH + 6.6, cz);
-    scene.add(mastSec);
-    const strobe = new T.Mesh(new T.SphereGeometry(0.9, 6, 4), new T.MeshBasicMaterial({ color: 0xf2f4f0 }));
-    strobe.position.set(cx, bodyH + 61, cz);
-    scene.add(strobe);
+    // 天线：三级收细，每段半径都大于上一段末端，细段不再被主桅包住看不见（M15）
+    const mastMat = new T.MeshLambertMaterial({ color: 0x9aa5a2 });
+    const secs = [
+      { y0: bodyH, y1: bodyH + 8, r0: 1.7, r1: 1.35 },
+      { y0: bodyH + 8, y1: bodyH + 30, r0: 1.25, r1: 0.8 },
+      { y0: bodyH + 30, y1: bodyH + 52, r0: 0.75, r1: 0.42 },
+      { y0: bodyH + 52, y1: bodyH + 82, r0: 0.36, r1: 0.14 }
+    ];
+    secs.forEach(s => {
+      const h = s.y1 - s.y0;
+      const seg = new T.Mesh(new T.CylinderGeometry(s.r1, s.r0, h, 8), mastMat);
+      seg.position.set(0, s.y0 + h / 2, 0);
+      root.add(seg);
+    });
+    // 关节频闪灯 + 顶部航空灯
+    [bodyH + 8, bodyH + 30, bodyH + 52].forEach(y => {
+      const st = new T.Mesh(new T.SphereGeometry(0.55, 6, 4), new T.MeshBasicMaterial({ color: 0xf2f4f0 }));
+      st.position.set(0, y, 0);
+      root.add(st);
+    });
+    const tip = new T.Mesh(new T.SphereGeometry(1.2, 8, 6), new T.MeshBasicMaterial({ color: 0xd96a4f }));
+    tip.position.set(0, bodyH + 82, 0);
+    root.add(tip);
+    towerDebug = {
+      bodyH: bodyH, plan: PLAN, topY: bodyH + 82,
+      ringBaseY: 2.8, baseDishTopR: radiusAt(4) * 1.0,
+      ringBaseR: radiusAt(0) * 1.14,
+      antennaSections: secs.length, antennaTopR: secs[secs.length - 1].r1,
+      citicVisualH: 230
+    };
   }
 
   // ---------------------------------------------------------
@@ -2492,37 +2692,217 @@
     }
   }
 
-  function buildLandmarkVolumes(marks) {
+  // 把「硬编码真实尺度」的专属构建器整体等比缩放进 collider 视觉矩形：
+  // sub 内构件用世界绝对坐标摆放，这里以视觉矩形中心为不动点缩放，
+  // 使硬编码体量不再比 collider 大 8–86 倍（广场/碰撞一致）。
+  function fitScaledGroup(parent, sub, c, baseW, baseD) {
+    const cx = c.x + c.w / 2, cz = c.y + c.h / 2;
+    const s = Math.min(c.w / Math.max(1, baseW), c.h / Math.max(1, baseD));
+    if (!(s > 0) || s >= 0.999) {
+      sub.position.set(0, 0, 0);
+      parent.add(sub);
+      return 1;
+    }
+    sub.scale.setScalar(s);
+    sub.position.set(cx * (1 - s), 0, cz * (1 - s));
+    parent.add(sub);
+    return s;
+  }
+
+  // 牌坊柱：视觉=碰撞。actual 为 world.js 落下的 collider 柱矩形；若数据/避让导致
+  // 两柱退化（柱心距过小、门洞 <2）则退回 gateColliders() 布局，保证「看得见的柱子
+  // 撞得到、门洞净宽 ≥2」（M8）。
+  function resolveGatePair(actual, fallbackList, tagL, tagR) {
+    function pairFrom(l, r) {
+      if (!l || !r) return null;
+      const lx = l.x + l.w / 2, lz = l.y + l.h / 2;
+      const rx = r.x + r.w / 2, rz = r.y + r.h / 2;
+      const dx = rx - lx, dz = rz - lz;
+      const span = Math.hypot(dx, dz);
+      const gap = span - (l.w + r.w) / 2;
+      if (!(span > 0.1)) return null;
+      return {
+        l: l, r: r, lx: lx, lz: lz, rx: rx, rz: rz,
+        span: span, gap: gap,
+        ux: dx / span, uz: dz / span,
+        mx: (lx + rx) / 2, mz: (lz + rz) / 2,
+        colH: 0
+      };
+    }
+    const p = pairFrom(actual[tagL], actual[tagR]);
+    if (p && p.gap >= 2) return p;
+    if (fallbackList) {
+      const fl = fallbackList.filter(f => f.tag === tagL)[0];
+      const fr = fallbackList.filter(f => f.tag === tagR)[0];
+      const q = pairFrom(fl, fr);
+      if (q) return q;
+    }
+    return p;
+  }
+
+  // 牌坊：柱体严格按 collider AABB 画（不旋转），横梁/匾额按两柱连线取向。
+  function buildGateArch(grp, R, M, g, colH, opts) {
+    colH = colH || 15;
+    const depth = Math.max(g.l.h, g.r.h);
+    // 柱（与 collider 完全同位置、同尺寸）
+    lmBox(grp, M.red, g.lx, 0, g.lz, g.l.w, colH, g.l.h);
+    lmBox(grp, M.red, g.rx, 0, g.rz, g.r.w, colH, g.r.h);
+    // 柱顶石/绿檐
+    lmBox(grp, M.green, g.lx, colH, g.lz, g.l.w + 1.2, 0.7, g.l.h + 0.8);
+    lmBox(grp, M.green, g.rx, colH, g.rz, g.r.w + 1.2, 0.7, g.r.h + 0.8);
+    const yaw = Math.atan2(-g.uz, g.ux); // 局部 +x 对准两柱连线
+    const beamLen = g.span + (g.l.w + g.r.w) / 2 + 2.4;
+    const beamDepth = Math.max(3.2, depth * 0.55);
+    lmAddRot(grp, R.g.box, M.green, g.mx, colH + 0.7, g.mz, beamLen, 1.7, beamDepth, yaw);
+    lmAddRot(grp, R.g.box, M.red, g.mx, colH + 2.4, g.mz, Math.max(6, g.span * 0.5), 1.2, beamDepth * 0.75, yaw);
+    lmAddRot(grp, R.g.box, M.gold, g.mx, colH + 1.2, g.mz, Math.max(5, g.span * 0.4), 0.8, beamDepth * 0.6, yaw);
+    if (opts && opts.roof) {
+      lmAddRot(grp, R.g.roof, M.green, g.mx, colH + 3.6, g.mz, beamLen * 0.96, 2.2, beamDepth * 1.5, yaw);
+    }
+    return { yaw: yaw, beamLen: beamLen };
+  }
+
+  // 广州站招牌与钟面贴图（中文 Canvas 纹理；E1/M21 的站牌中文同源渲染路径）。
+  function makeStationSignTex() {
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 144;
+    const g = c.getContext("2d");
+    g.fillStyle = "#2f4a44"; g.fillRect(0, 0, c.width, c.height);
+    g.strokeStyle = "rgba(230,216,180,.75)"; g.lineWidth = 6;
+    g.strokeRect(5, 5, c.width - 10, c.height - 10);
+    g.fillStyle = "#f2e7c8";
+    g.font = '700 84px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("广州站", c.width / 2, c.height / 2 + 2);
+    g.fillStyle = "rgba(242,231,200,.7)";
+    g.font = '500 20px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText("GUANGZHOU RAILWAY STATION", c.width / 2, c.height - 22);
+    return c;
+  }
+  function makeClockFaceTex() {
+    const c = document.createElement("canvas");
+    c.width = 128; c.height = 128;
+    const g = c.getContext("2d");
+    g.fillStyle = "#f2efe6"; g.beginPath(); g.arc(64, 64, 60, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "#4a4436"; g.lineWidth = 4; g.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * Math.PI * 2;
+      g.strokeStyle = "#4a4436"; g.lineWidth = i % 3 === 0 ? 4 : 2;
+      g.beginPath();
+      g.moveTo(64 + Math.cos(a) * 50, 64 + Math.sin(a) * 50);
+      g.lineTo(64 + Math.cos(a) * (i % 3 === 0 ? 40 : 44), 64 + Math.sin(a) * (i % 3 === 0 ? 40 : 44));
+      g.stroke();
+    }
+    g.lineWidth = 5; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + 22, 64 - 14); g.stroke();
+    g.lineWidth = 3; g.beginPath(); g.moveTo(64, 64); g.lineTo(64 - 8, 64 - 38); g.stroke();
+    g.fillStyle = "#8a3b32"; g.beginPath(); g.arc(64, 64, 5, 0, Math.PI * 2); g.fill();
+    return c;
+  }
+
+  function buildLandmarkVolumes(marks, gateCols) {
     const grp = new T.Group();
     const R = lmR(), M = R.m;
+    // 牌坊视觉/碰撞同源（M8）：优先用实际 collider，退化时用 gateColliders() 布局
+    const fallbackGates = gateColliders();
+    const gateArch = resolveGatePair(gateCols || {}, fallbackGates.arch, "arch-pillar-l", "arch-pillar-r");
+    const gateZhongda = resolveGatePair(gateCols || {}, fallbackGates.zhongda, "zhongda-pillar-l", "zhongda-pillar-r");
+    if (gateArch) buildGateArch(grp, R, M, gateArch, 15, { roof: false });
+    if (gateZhongda) buildGateArch(grp, R, M, gateZhongda, 17, { roof: true });
     Object.keys(marks).forEach(tag => {
       const c = marks[tag];
+      if (tag === "arch-pillar-l" || tag === "arch-pillar-r" ||
+          tag === "zhongda-gate" || tag === "zhongda-pillar-l" || tag === "zhongda-pillar-r") return;
       const cx = c.x + c.w / 2;
       const cz = c.y + c.h / 2;
       switch (tag) {
         case "station": {
-          // 广州站：米白站房 + 绿琉璃大屋顶 + 站前钟楼 + 广场台阶
-          lmBox(grp, M.cream, cx, 0, cz, c.w * 0.94, 14, c.h * 0.72);
-          lmBox(grp, M.green, cx, 14, cz, c.w * 0.88, 1.6, c.h * 0.64);
-          lmBox(grp, M.cream, cx, 15.6, cz, c.w * 0.52, 6, c.h * 0.36);
-          lmBox(grp, M.green, cx, 21.6, cz, c.w * 0.56, 1.2, c.h * 0.38);
-          lmBox(grp, M.stone, cx, 0, cz + c.h * 0.46, c.w, 0.8, 6);
+          // 广州站：站房主体 + 绿琉璃大屋顶 + 南/北立面窗带 + 站前雨棚 + 钟楼 +
+          // 「广州站」中文招牌（Canvas 纹理，夜间发光）。M2 之后体量 = collider×1.5，
+          // 所以立面细节按 c.w/c.h 比例布置，近距离不再是一面平板墙。
+          const bodyW = c.w * 0.94, bodyD = c.h * 0.72;
+          const halfD = bodyD / 2;
+          // 站台基座 + 站房主体 + 绿色檐口/屋顶 + 上层体量
+          lmBox(grp, M.stone, cx, 0, cz, c.w, 0.8, c.h * 0.86);
+          lmBox(grp, M.cream, cx, 0.8, cz, bodyW, 13.2, bodyD);
+          lmBox(grp, M.green, cx, 14, cz, bodyW + 2.4, 1.6, bodyD + 2.4);
+          lmBox(grp, M.cream, cx, 15.6, cz, c.w * 0.55, 5.6, c.h * 0.4);
+          lmBox(grp, M.green, cx, 21.2, cz, c.w * 0.6, 1.2, c.h * 0.42);
+          // 角部壁柱
+          const stWinMat = new T.MeshLambertMaterial({ color: 0x6f8b88, emissive: 0x9fc0b8, emissiveIntensity: 0 });
+          lmNightMats.push(stWinMat);
+          [-1, 1].forEach(sx => [-1, 1].forEach(sz => {
+            lmBox(grp, M.stone, cx + sx * (bodyW / 2 - 0.7), 0.8, cz + sz * (halfD - 0.7), 1.3, 13.2, 1.3);
+          }));
+          // 南北立面：3 层窗带 + 竖向窗棂
+          [4.4, 8.2, 12.0].forEach(by => {
+            [-1, 1].forEach(s => {
+              const fz = cz + s * (halfD + 0.02);
+              lmAdd(grp, R.g.box, stWinMat, cx, by, fz, bodyW * 0.8, 1.6, 0.22);
+              for (let i = 0; i < 9; i++) {
+                const px = cx - bodyW * 0.36 + i * (bodyW * 0.72 / 8);
+                lmBox(grp, M.cream, px, by - 0.1, fz + s * 0.1, 0.5, 1.8, 0.26);
+              }
+            });
+          });
+          // 南立面站前雨棚 + 立柱 + 台阶
+          const canopyZ = cz + halfD + 2.3;
+          lmBox(grp, M.green, cx, 8.4, canopyZ, bodyW * 0.46, 0.8, 4.4);
+          [-0.17, -0.06, 0.06, 0.17].forEach(fx => {
+            lmBox(grp, M.cream, cx + bodyW * fx, 0, cz + halfD + 4.0, 0.9, 8.4, 0.9);
+          });
+          for (let i = 0; i < 3; i++) {
+            lmBox(grp, M.stone, cx, 0, cz + halfD + 4.6 + i * 1.1, bodyW * (0.52 - i * 0.05), 0.5 - i * 0.12, 1.2);
+          }
+          // 「广州站」中文招牌（南北两面）
+          const signTex = canvasTex(makeStationSignTex());
+          const signMat = new T.MeshLambertMaterial({
+            map: signTex, emissive: 0xffffff, emissiveMap: signTex,
+            emissiveIntensity: 0, side: T.DoubleSide
+          });
+          lmNightMats.push(signMat);
+          [-1, 1].forEach(s => {
+            const sign = new T.Mesh(R.g.plane, signMat);
+            sign.scale.set(Math.min(bodyW * 0.5, 13), 3.4, 1);
+            sign.position.set(cx, 11.4, cz + s * (halfD + 0.28));
+            if (s < 0) sign.rotation.y = Math.PI;
+            grp.add(sign);
+          });
           // 站前钟楼（原 station-clock 矩形在去重时会并入本站，故在此一并建造）
-          const tcX = cx - c.w * 0.18, tcZ = cz - c.h * 0.18;
-          lmBox(grp, M.cream, tcX, 0, tcZ, 14, 40, 14);
-          lmBox(grp, M.green, tcX, 40, tcZ, 16, 2.4, 16);
-          lmBox(grp, M.cream, tcX, 42.4, tcZ, 9, 12, 9);
-          lmRoof(grp, M.green, tcX, 54.4, tcZ, 6, 6);
-          lmAdd(grp, R.g.sph, M.white, tcX, 47, tcZ + 4.6, 5, 5, 0.6);
+          const tcW = Math.max(9, c.w * 0.3);
+          const tcX = cx - c.w * 0.22, tcZ = cz - c.h * 0.08;
+          lmBox(grp, M.cream, tcX, 0, tcZ, tcW, 40, tcW);
+          lmBox(grp, M.green, tcX, 40, tcZ, tcW + 2, 2.4, tcW + 2);
+          lmBox(grp, M.cream, tcX, 42.4, tcZ, tcW * 0.66, 12, tcW * 0.66);
+          lmRoof(grp, M.green, tcX, 54.4, tcZ, tcW * 0.5, 6);
+          lmAdd(grp, R.g.sph, M.white, tcX, 47.5, tcZ, 5, 5, 0.6);
+          // 钟面（四面）+ 金色塔尖
+          const clockTex = canvasTex(makeClockFaceTex());
+          const clockMat = new T.MeshLambertMaterial({
+            map: clockTex, emissive: 0xffffff, emissiveMap: clockTex, emissiveIntensity: 0, transparent: false
+          });
+          lmNightMats.push(clockMat);
+          [
+            [0, 0, tcW * 0.34, 0],
+            [0, 0, -tcW * 0.34, Math.PI],
+            [tcW * 0.34, 0, 0, Math.PI / 2],
+            [-tcW * 0.34, 0, 0, -Math.PI / 2]
+          ].forEach(f => {
+            const clock = new T.Mesh(R.g.plane, clockMat);
+            clock.scale.set(tcW * 0.4, tcW * 0.4, 1);
+            clock.position.set(tcX + f[0], 48, tcZ + f[2]);
+            clock.rotation.y = f[3];
+            grp.add(clock);
+          });
+          lmAdd(grp, R.g.sph, M.gold, tcX, 61, tcZ, 1.6, 1.6, 1.6);
           break;
         }
         case "station-clock": {
-          // 站前钟楼：塔身 + 钟面 + 绿顶
+          // 站前钟楼：塔身 + 钟面 + 绿顶（旧数据兼容）
           lmBox(grp, M.cream, cx, 0, cz, c.w * 0.62, 40, c.h * 0.62);
           lmBox(grp, M.green, cx, 40, cz, c.w * 0.72, 2.2, c.h * 0.72);
           lmBox(grp, M.cream, cx, 42.2, cz, c.w * 0.4, 12, c.h * 0.4);
           lmRoof(grp, M.green, cx, 54.2, cz, c.w * 0.26, 6);
-          lmAdd(grp, R.g.sph, M.white, cx, 47, cz + c.h * 0.21, 5, 5, 0.6);
+          lmAdd(grp, R.g.sph, M.white, cx, 47, cz, 5, 5, 0.6);
           break;
         }
         case "zhongshan-hall": {
@@ -2534,33 +2914,44 @@
           break;
         }
         case "zhenhai": {
-          // 镇海楼：五层红墙逐层收分 + 绿瓦檐
+          // 镇海楼：五层红墙逐层收分 + 绿瓦檐。
+          // M2 之后 footprint 只有几单位，若仍用固定层高会变成一根细高烟囱；
+          // 这里按 collider 宽度收层高，保持「五层横楼」的辨识度。
           let y0 = 0;
           const w0 = c.w * 0.9, d0 = c.h * 0.9;
+          const layerH = clampNum(c.w * 0.5, 1.8, 8.2);
           for (let i = 0; i < 5; i++) {
             const k = 1 - i * 0.13;
             const hw = w0 * k, hd = d0 * k;
-            lmBox(grp, i % 2 ? M.red2 : M.red, cx, y0, cz, hw, 7, hd);
-            lmBox(grp, M.green, cx, y0 + 7, cz, hw * 1.14, 1.2, hd * 1.14);
-            y0 += 8.2;
+            lmBox(grp, i % 2 ? M.red2 : M.red, cx, y0, cz, hw, layerH, hd);
+            lmBox(grp, M.green, cx, y0 + layerH, cz, hw * 1.14, Math.min(1.2, layerH * 0.35), hd * 1.14);
+            y0 += layerH + Math.min(1.2, layerH * 0.35);
           }
           break;
         }
         case "sacred-heart": {
-          // 石室圣心大教堂：双尖塔 + 玫瑰窗（贴图）+ 扶壁 + 中厅山墙
-          buildSacredHeart(grp, c);
+          // 石室圣心大教堂：双尖塔 + 玫瑰窗（贴图）+ 扶壁 + 中厅山墙。
+          // 构建器内部是硬编码真实尺度（平面 ~45×56、高 70+），外面再套一层
+          // 等比缩放把整体收进 collider×≤1.5 的视觉矩形（M2：视觉体量=碰撞体量）。
+          const sub = new T.Group();
+          buildSacredHeart(sub, c);
+          fitScaledGroup(grp, sub, c, 45, 56);
           break;
         }
         case "customs": {
           // 粤海关大钟楼：三层新古典横楼 + 8 柱柱廊 + 中央钟楼 + 女儿墙
-          buildCustoms(grp, c);
+          const sub = new T.Group();
+          buildCustoms(sub, c);
+          fitScaledGroup(grp, sub, c, 40, 18.4);
           break;
         }
         case "opera": {
-          // 广州大剧院：圆润双砾体量
-          const s1 = lmAdd(grp, R.g.sph, M.cream, cx - c.w * 0.16, 0.4, cz, c.w * 0.66, 14, c.h * 0.8);
-          s1.scale.y = 14;
-          lmAdd(grp, R.g.sph, M.cream, cx + c.w * 0.3, 0.4, cz + c.h * 0.16, c.w * 0.5, 10, c.h * 0.6);
+          // 广州大剧院：圆润双砾体量（M14）。旧实现球心 y=0.4、y 半径 7 →
+          // 区间 −6.6…7.4，埋地 6.6。改为椭球「底贴地」：中心抬到高度一半，
+          // 球体下半沉入地面也无所谓——不，直接让半球体收口贴地：中心 y=高/2。
+          const h1 = 14, h2 = 10;
+          lmAdd(grp, R.g.sph, M.cream, cx - c.w * 0.16, h1 / 2, cz, c.w * 0.66, h1, c.h * 0.8);
+          lmAdd(grp, R.g.sph, M.cream, cx + c.w * 0.3, h2 / 2, cz + c.h * 0.16, c.w * 0.5, h2, c.h * 0.6);
           break;
         }
         case "haixinsha-seat": {
@@ -3335,19 +3726,26 @@
     const pos = new T.Vector3();
     const scl = new T.Vector3();
     const greens = [0x6f876c, 0x819675, 0x75906e, 0x8a9b78];
+    treeShadowSpots = [];
+    treeCrownBottomMin = Infinity;
     spots.forEach((s, k) => {
       const y0 = isNum(s.y0) ? s.y0 : 0;
-      const trunkH = 3.4 * s.s;
+      // M10：树冠底 = 树干高 − 0.3×树冠半径；树干拔高到 5.1–7 单位，
+      // 保证 s∈[0.7,1.8] 的所有树冠底 ≥ 眼高 + 0.8（3.36+0.8=4.16），不再穿树冠。
+      const crownR = 2.9 * s.s;
+      // 树冠底恒为 4.3 单位（≥眼高 3.36 + 0.8），树干随树冠加大而加高
+      const trunkH = 4.3 + crownR * 0.3;
+      treeCrownBottomMin = Math.min(treeCrownBottomMin, y0 + trunkH - crownR * 0.3);
       pos.set(s.x, y0, s.y);
       scl.set(s.s, trunkH, s.s);
       tmpMatrix.compose(pos, q, scl);
       trunks.setMatrixAt(k, tmpMatrix);
-      const crownR = 2.9 * s.s;
       pos.set(s.x, y0 + trunkH + crownR * 0.62, s.y);
       scl.set(crownR, crownR * 0.92, crownR);
       tmpMatrix.compose(pos, q, scl);
       crowns.setMatrixAt(k, tmpMatrix);
       crowns.setColorAt(k, tmpColor.set(greens[Math.floor(hash(k * 5.9 + 11) * greens.length)]));
+      treeShadowSpots.push({ x: s.x, y: s.y, r: crownR * 0.72, h: y0 });
     });
     trunks.instanceMatrix.needsUpdate = true;
     crowns.instanceMatrix.needsUpdate = true;
@@ -3709,7 +4107,8 @@
       const metroLines = stopLines.filter(l => l.mode === "metro");
       const busLines = stopLines.filter(l => l.mode === "bus");
       const spot = findStationSpot(stop);
-      const rotY = Math.atan2(stop.x - spot.x, -(stop.y - spot.y));
+      // 局部 +z 是站体入口（台阶/站牌面），要朝向站点/道路方向：yaw = atan2(dx,dz)
+      const rotY = Math.atan2(stop.x - spot.x, stop.y - spot.y);
       const st = {
         stopId: stop.id, stop: stop, spot: spot, rotY: rotY,
         metroLines: metroLines, busLines: busLines,
@@ -3900,9 +4299,29 @@
       }
     });
     if (!best) return 0;
-    return Math.atan2(best.px - x, -(best.py - y));
+    // 局部 +z 要对准道路点：yaw = atan2(dx, dz)。旧写法 atan2(dx,-dz) 沿 x 轴镜像，
+    // 南北向 POI 的门会朝墙里（M6）。
+    return Math.atan2(best.px - x, best.py - y);
   }
 
+  // 射线-AABB 求交：从矩形中心沿 (dx,dz) 走到矩形边界，返回出射点与外法线。
+  // 旧实现 ex=cx+sin(ang)*(w/2+0.2)、ey=cy-cos(ang)*(h/2+0.2) 是「分量各乘半宽」，
+  // 30×30 的楼角度离轴 >9° 门就落在楼体内部（M7）。
+  function rayRectExit(cx, cy, w, h, dx, dz) {
+    const hw = w / 2, hh = h / 2;
+    let tx = Infinity, ty = Infinity;
+    if (Math.abs(dx) > 1e-9) tx = (dx > 0 ? hw : -hw) / dx;
+    if (Math.abs(dz) > 1e-9) ty = (dz > 0 ? hh : -hh) / dz;
+    const t = Math.min(tx, ty);
+    if (!isFinite(t) || t <= 0) return { x: cx, y: cy, t: 0, nx: 0, nz: 0 };
+    const nx = tx <= ty ? (dx > 0 ? 1 : -1) : 0;
+    const nz = tx <= ty ? 0 : (dz > 0 ? 1 : -1);
+    return { x: cx + dx * t, y: cy + dz * t, t: t, nx: nx, nz: nz };
+  }
+
+  // 可进入建筑的门（M7）：门板/门框/雨棚统一放在建筑外墙面上，位置用射线-AABB
+  // 求交（不是分量乘半宽），rotation.y = atan2(nx, nz) 让局部 +z 正对外法线，
+  // 与位置方向一致（旧实现位置用 -cos、转角用 +cos，南北向门朝里）。
   function buildDoors() {
     const frameMat = new T.MeshLambertMaterial({ color: 0x6d5a42 });
     const doorMat = new T.MeshLambertMaterial({ color: 0x2a3330 });
@@ -3910,39 +4329,67 @@
     // 全城可进入建筑的门（门板 + 门框 + 雨棚 × 约 40 处）原本是 120 个独立 Mesh。
     // 统一挂到一个临时 Group，构建完成后合并成 1 个顶点色 Mesh（draw call 120→1）。
     const doorRoot = new T.Group();
+    const placements = [];
+    const colliders = (M.getColliders ? M.getColliders() : []) || [];
     (D.POIS || []).forEach(poi => {
       const enterable = poi.kind === "shop" || poi.kind === "home" || poi.kind === "charity" || poi.kind === "final" ||
         (poi.kind === "job" && ["teahouse", "delivery", "sorting", "expo"].indexOf(poi.jobId) >= 0);
       if (!enterable) return;
       // 找包含/最近该 POI 的建筑矩形
       let rect = null, bestD = Infinity;
-      M.getColliders().forEach(c => {
+      colliders.forEach(c => {
         const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
         const d = (cx - poi.x) * (cx - poi.x) + (cy - poi.y) * (cy - poi.y);
         if (d < bestD) { bestD = d; rect = c; }
       });
       if (!rect || bestD > 60 * 60) return;
-      const ang = nearestRoadAngle(poi.x, poi.y);
+      const rcx = rect.x + rect.w / 2, rcy = rect.y + rect.h / 2;
+      // 朝向最近道路的道路点（固定 atan2(dx,dz) 语义）
+      let road = null, roadD = Infinity;
+      (D.ROADS || []).forEach(r => {
+        for (let i = 0; i < r.pts.length - 1; i++) {
+          const ax = r.pts[i][0], ay = r.pts[i][1], bx = r.pts[i + 1][0], by = r.pts[i + 1][1];
+          const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+          let t = ((poi.x - ax) * dx + (poi.y - ay) * dy) / l2;
+          t = Math.max(0, Math.min(1, t));
+          const px = ax + dx * t, py = ay + dy * t;
+          const d = (poi.x - px) ** 2 + (poi.y - py) ** 2;
+          if (d < roadD) { roadD = d; road = { x: px, y: py }; }
+        }
+      });
+      // 方向：从建筑中心指向「POI 最近道路点」；没有道路时退化为中心→POI
+      let dx = road ? road.x - rcx : poi.x - rcx;
+      let dz = road ? road.y - rcy : poi.y - rcy;
+      const dl = Math.hypot(dx, dz) || 1;
+      dx /= dl; dz /= dl;
+      const hit = rayRectExit(rcx, rcy, rect.w, rect.h, dx, dz);
+      const out = 0.14;
+      const ex = hit.x + hit.nx * out;
+      const ez = hit.y + hit.nz * out;
+      const yaw = Math.atan2(hit.nx, hit.nz); // 局部 +z = 外法线
+      // 门宽不超过所在墙面长度 − 0.6，避免小楼门穿出墙角
+      const faceLen = hit.nx !== 0 ? rect.h : rect.w;
+      const doorW = Math.max(1.2, Math.min(2.4, faceLen - 0.6));
       const g = new T.Group();
-      // 门板 + 门框
-      const door = new T.Mesh(new T.BoxGeometry(2.4, 3.4, 0.2), doorMat);
+      const door = new T.Mesh(new T.BoxGeometry(doorW, 3.4, 0.2), doorMat);
       door.position.y = 1.7;
       g.add(door);
-      const frame = new T.Mesh(new T.BoxGeometry(2.9, 3.7, 0.15), frameMat);
+      const frame = new T.Mesh(new T.BoxGeometry(doorW + 0.5, 3.7, 0.15), frameMat);
       frame.position.set(0, 1.85, -0.05);
       g.add(frame);
-      // 雨棚
-      const awning = new T.Mesh(new T.BoxGeometry(3.4, 0.15, 1.4), awningMat);
+      const awning = new T.Mesh(new T.BoxGeometry(doorW + 1.0, 0.15, 1.4), awningMat);
       awning.position.set(0, 3.6, 0.7);
       awning.rotation.x = 0.18;
       g.add(awning);
-      // 放到建筑面向道路的边缘
-      const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
-      const ex = cx + Math.sin(ang) * (rect.w / 2 + 0.2);
-      const ey = cy - Math.cos(ang) * (rect.h / 2 + 0.2);
-      g.position.set(ex, 0, ey);
-      g.rotation.y = ang;
+      g.position.set(ex, 0, ez);
+      g.rotation.y = yaw;
       doorRoot.add(g);
+      placements.push({
+        poi: poi.id, kind: poi.kind, x: +ex.toFixed(2), z: +ez.toFixed(2), yaw: +yaw.toFixed(3),
+        rect: [+rect.x.toFixed(1), +rect.y.toFixed(1), +rect.w.toFixed(1), +rect.h.toFixed(1)],
+        onFace: Math.abs(hit.nx) + Math.abs(hit.nz) > 0.5,
+        doorW: +doorW.toFixed(2), face: hit.nx !== 0 ? "x" : "z", roadD: +Math.sqrt(roadD).toFixed(1)
+      });
     });
     if (doorRoot.children.length) {
       scene.add(doorRoot);
@@ -3950,7 +4397,9 @@
       if (merged) doorRoot.add(merged);
       pruneEmptyGroups(doorRoot);
     }
+    doorDebug = placements;
   }
+  let doorDebug = [];
 
   // ---------------------------------------------------------
   // 静态小物件合并（draw call 优化）
@@ -4045,6 +4494,38 @@
   }
 
   // ---------------------------------------------------------
+  // M18 假接触阴影：默认不开启 shadowMap，但树/道具/行人/车/船脚下原本毫无暗斑，
+  // 漂浮感被放大。这里用共享圆片几何 + 半透明黑材质，把静态物件（树 + POI 道具）
+  // 合并成 1 个 InstancedMesh（1 draw call）；人流/车流/船在 crowd3d 内各自 1 个。
+  // 取舍：廉价、几乎零帧成本；真实 shadowMap 仍保留为菜单可选（低配默认关）。
+  // ---------------------------------------------------------
+  function buildStaticContactShadows() {
+    const spots = [];
+    treeShadowSpots.forEach(s => spots.push(s));
+    if (window.Props3D && Props3D.shadowSpots) {
+      Props3D.shadowSpots().forEach(s => spots.push({ x: s.x, y: s.y, r: s.r, h: 0 }));
+    }
+    if (!spots.length) return;
+    const geo = new T.CircleGeometry(1, 14);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new T.MeshBasicMaterial({ color: 0x1c1a16, transparent: true, opacity: 0.2, depthWrite: false });
+    const mesh = new T.InstancedMesh(geo, mat, spots.length);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 1;
+    const m = new T.Matrix4(), p = new T.Vector3(), q = new T.Quaternion(), s = new T.Vector3();
+    spots.forEach((sp, k) => {
+      p.set(sp.x, (sp.h || 0) + 0.035, sp.y);
+      s.set(sp.r, 1, sp.r * 0.78);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(k, m);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    contactShadowRoot = mesh;
+    staticShadowCount = spots.length;
+    scene.add(mesh);
+  }
+
+  // ---------------------------------------------------------
   // 碰撞调试线框（?debug=col）
   // ---------------------------------------------------------
   let debugGroup = null;
@@ -4083,6 +4564,7 @@
   function updateDynamicMatrices() {
     if (!sceneMatricesBaked) return;
     if (camera) camera.updateMatrixWorld();
+    if (skyMesh) skyMesh.updateMatrixWorld();
     if (playerRigGroup) playerRigGroup.updateMatrixWorld();
     if (beaconGroup) beaconGroup.updateMatrixWorld();
     if (sun) {
@@ -4122,9 +4604,16 @@
         }
       }
       if (window.Crowd3D) Crowd3D.build(scene, (window.LuoJiao && window.LuoJiao.state) ? window.LuoJiao.state.player : null);
+      buildStaticContactShadows(); // M18：树 + 道具脚下暗斑（1 draw call）
       buildPlayerBody();
       playerRigGroup = playerRig ? playerRig.group : null;
       if (/[?&]debug=col/.test(location.search)) setCollisionDebug(true);
+      // 调试挂钩（?debug=scene）：暴露场景/相机给验证脚本做射线拾取，正常游玩不挂
+      if (/[?&]debug=scene/.test(location.search)) {
+        window.__V3D_SCENE = scene;
+        window.__V3D_CAMERA = camera;
+        window.__V3D_THREE = T;
+      }
       // 静态场景矩阵一次烘焙；之后每帧只更新动态根（render 内 updateDynamicMatrices）。
       bakeStaticMatrices();
       built = true;
@@ -4208,6 +4697,10 @@
   // 玩家自身模型：第一人称低头可见躯干/腿/脚/摆臂；第三人称完整人形+背包
   // ---------------------------------------------------------
   let playerRig = null;
+  // M17：模型按「1.65m 的人 = 3.3 世界单位」统一缩放（原头顶 2.43 单位 ≈1.2m），
+  // 背包从 z=+0.3（胸前）挪到 z=-0.3（背后），第三人称从背后能看到背包。
+  const PLAYER_MODEL_H = 2.43;   // 原模型头顶（头 y=2.16 + 半径 0.27）
+  const PLAYER_RIG_SCALE = (1.65 * ((D && D.WORLD && D.WORLD.unitsPerMeter) || 2)) / PLAYER_MODEL_H; // 3.3/2.43
   function buildPlayerBody() {
     const g = new T.Group();
     const shirt = 0x3f6c83, pants = 0x3a4a5e, skin = 0xd8b48c, shoe = 0x2a2622;
@@ -4218,7 +4711,7 @@
     const torso = mk(new T.BoxGeometry(0.62, 0.95, 0.34), shirt, 0, 1.42, 0);
     const head = mk(new T.SphereGeometry(0.27, 10, 8), skin, 0, 2.16, 0);
     const hair = mk(new T.SphereGeometry(0.28, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), 0x2a2622, 0, 2.2, 0);
-    const pack = mk(new T.BoxGeometry(0.5, 0.62, 0.22), 0x8b6f47, 0, 1.5, 0.3);
+    const pack = mk(new T.BoxGeometry(0.5, 0.62, 0.22), 0x8b6f47, 0, 1.5, -0.3);
     const armGeo = new T.BoxGeometry(0.16, 0.85, 0.2); armGeo.translate(0, -0.42, 0);
     const armL = mk(armGeo, shirt, -0.4, 1.85, 0);
     const armR = mk(armGeo, shirt, 0.4, 1.85, 0);
@@ -4227,6 +4720,7 @@
     const legR = mk(legGeo, pants, 0.16, 0.95, 0);
     mk(new T.BoxGeometry(0.24, 0.12, 0.34), shoe, -0.16, 0.06, -0.04);
     mk(new T.BoxGeometry(0.24, 0.12, 0.34), shoe, 0.16, 0.06, -0.04);
+    g.scale.setScalar(PLAYER_RIG_SCALE); // 2.43 → 3.3 单位高（1.65m），与 NPC/行人一致
     g.visible = false;
     scene.add(g);
     playerRig = { group: g, torso, head, hair, pack, armL, armR, legL, legR };
@@ -4238,7 +4732,7 @@
     r.group.visible = true;
     const crouch = !!opts.crouch;
     r.group.position.set(player.x, (opts.jumpY || 0) + (deckY || 0), player.y);
-    r.group.scale.y = crouch ? 0.72 : 1;
+    r.group.scale.setScalar(PLAYER_RIG_SCALE * (crouch ? 0.72 : 1));
     r.group.rotation.y = -yaw + Math.PI;
     const swing = opts.moving ? Math.sin((opts.walkPhase || 0) * 2.1) * (opts.running ? 0.7 : 0.45) : 0;
     const crouchLeg = crouch ? 0.55 : 0;
@@ -4298,6 +4792,8 @@
       camera.rotation.set(clampPitch(pitch), -yaw, 0);
     }
     camera.updateMatrixWorld();
+    // M20：天空球跟随相机（半径 1200 < far 1600，永远在球内，地图角落也不会跑到球外/被远裁剪）
+    if (skyMesh) skyMesh.position.copy(camera.position);
     updatePlayerRig(player, yaw, opts, thirdPerson, deckY);
     applyAtmosphere(timeInfo, opts);
     // 阴影开启时方向光跟随玩家：光照方向保持昼夜设定不变，仅把光源锚到
@@ -4404,6 +4900,119 @@
     bridgeCount: () => bridgeCount,
     debugTextures: function () {
       return { textures: renderer ? renderer.info.memory.textures : 0, geometries: renderer ? renderer.info.memory.geometries : 0 };
+    },
+    // —— 世界.js 协作接口（M3/M8）——
+    // 地标视觉矩形/广场/被剔掉的填充楼（纯数据，View3D.build 之前也可调用）。
+    landmarkLayout: function () {
+      const raw = (M && M.getColliders) ? (M.getColliders() || []) : [];
+      const layout = computeLandmarkLayout(raw);
+      return {
+        vrects: layout.vrects.map(r => ({ x: r.x, y: r.y, w: r.w, h: r.h, tag: r.tag || "" })),
+        plazas: layout.plazas.map(p => ({ x: p.x, y: p.y, r: p.r })),
+        hiddenBuildings: layout.hiddenBuildings,
+        marks: layout.marks,
+        vmarks: layout.vmarks
+      };
+    },
+    gateColliders: gateColliders,
+    // 诊断：查询 (x,y) 附近 radius 内的普通 Mesh（世界包围盒 + 材质色），用于定位异常几何
+    nearbyObjects: function (x, y, radius) {
+      if (!scene) return [];
+      const r = radius || 60;
+      const out = [];
+      const box = new T.Box3();
+      const v = new T.Vector3();
+      scene.traverse(o => {
+        if (!o.isMesh || o.isInstancedMesh) return;
+        if (!o.geometry) return;
+        try {
+          o.getWorldPosition(v);
+          box.setFromObject(o);
+          const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+          const d = Math.hypot(cx - x, cz - y);
+          const dx = (box.max.x - box.min.x), dy = (box.max.y - box.min.y), dz = (box.max.z - box.min.z);
+          const reach = Math.max(dx, dz) / 2;
+          if (d - reach < r) {
+            const col = o.material && o.material.color ? "#" + o.material.color.getHexString() : "";
+            out.push({
+              name: o.name || "", dx: +dx.toFixed(1), dy: +dy.toFixed(1), dz: +dz.toFixed(1),
+              min: [+box.min.x.toFixed(1), +box.min.y.toFixed(1), +box.min.z.toFixed(1)],
+              max: [+box.max.x.toFixed(1), +box.max.y.toFixed(1), +box.max.z.toFixed(1)],
+              color: col, d: +d.toFixed(1)
+            });
+          }
+        } catch (e) { /* 忽略 */ }
+      });
+      out.sort((a, b) => a.d - b.d);
+      return out.slice(0, 40);
+    },
+    // —— S8 验收/调试数据（人尺度/地标体量/门/阴影/水雾/天空/树冠）——
+    debugScene: function () {
+      const raw = (M && M.getColliders) ? (M.getColliders() || []) : [];
+      const layout = computeLandmarkLayout(raw);
+      const out = {
+        eyeHeight: EYE_HEIGHT,
+        render: (renderer && renderer.info) ? {
+          calls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures
+        } : null,
+        playerRigScale: PLAYER_RIG_SCALE,
+        tower: towerDebug,
+        trees: { shadowSpots: treeShadowSpots.length, crownBottomMin: +treeCrownBottomMin.toFixed(2), sample: treeShadowSpots.slice(0, 5) },
+        shadows: {
+          staticContactSpots: staticShadowCount,
+          realShadowMap: shadowsOn,
+          crowdPeds: window.Crowd3D && Crowd3D.debugInfo ? Crowd3D.debugInfo().pedScale : null
+        },
+        water: waterMat ? {
+          fogNear: waterMat.uniforms.uFogNear.value,
+          fogFar: waterMat.uniforms.uFogFar.value,
+          fogColor: "#" + waterMat.uniforms.uFogColor.value.getHexString(),
+          fresnelWeight: "0.55+0.05 capped 0.62"
+        } : null,
+        sky: (skyMesh && skyMesh.geometry && skyMesh.geometry.parameters) ? {
+          radius: skyMesh.geometry.parameters.radius,
+          followsCamera: true
+        } : null,
+        doors: doorDebug.slice(),
+        landmarks: Object.keys(layout.vmarks).map(tag => {
+          const m = layout.marks[tag], v = layout.vmarks[tag];
+          return {
+            tag: tag, collider: [m.x, m.y, m.w, m.h], visual: [v.x, v.y, v.w, v.h],
+            expandW: m.w > 0 ? +(v.w / m.w).toFixed(2) : 0,
+            expandH: m.h > 0 ? +(v.h / m.h).toFixed(2) : 0
+          };
+        }),
+        crowd: window.Crowd3D && Crowd3D.debugInfo ? Crowd3D.debugInfo() : null,
+        npcs: window.Npcs3D && Npcs3D.debug ? Npcs3D.debug() : null,
+        props: window.Props3D && Props3D.placements ? Props3D.placements().length : null
+      };
+      // 广州站体量是否覆盖出生点（M2 验收）
+      const s = layout.vmarks["station"];
+      const p = window.LuoJiao && window.LuoJiao.state ? window.LuoJiao.state.player : null;
+      out.station = s ? {
+        visual: [s.x, s.y, s.w, s.h],
+        collider: (function () {
+          const m = layout.marks["station"];
+          return m ? [m.x, m.y, m.w, m.h] : null;
+        })(),
+        coversSpawn: !!(p && p.x > s.x && p.x < s.x + s.w && p.y > s.y && p.y < s.y + s.h),
+        spawn: p ? { x: p.x, y: p.y } : null
+      } : null;
+      // 玩家/NPC 模型包围盒（验证身高 ≈3.3）
+      try {
+        if (playerRig && T.Box3) {
+          const b = new T.Box3().setFromObject(playerRig.group);
+          out.playerModel = { height: +(b.max.y - b.min.y).toFixed(2), packZ: playerRig.pack.position.z };
+        }
+        if (npcRoots.length && T.Box3) {
+          const b0 = new T.Box3().setFromObject(npcRoots[0]);
+          out.npcModel = { height: +(b0.max.y - b0.min.y).toFixed(2), count: npcRoots.length };
+        }
+      } catch (err) { /* 调试用，忽略 */ }
+      return out;
     },
     disposeLmDetail: disposeLmDetail
   };

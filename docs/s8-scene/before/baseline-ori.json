@@ -1,0 +1,374 @@
+{
+  "total": 33,
+  "badOldCount": 19,
+  "badNewCount": 0,
+  "badOld": [
+    {
+      "id": "station_board",
+      "kind": "board",
+      "d": 11.3,
+      "oldErr": 163.5,
+      "newErr": 0
+    },
+    {
+      "id": "convenience_station",
+      "kind": "shop",
+      "d": 0,
+      "oldErr": 163.5,
+      "newErr": 0
+    },
+    {
+      "id": "home",
+      "kind": "home",
+      "d": 25.7,
+      "oldErr": 173.7,
+      "newErr": 0
+    },
+    {
+      "id": "delivery_station",
+      "kind": "job",
+      "d": 53.1,
+      "oldErr": 129.6,
+      "newErr": 0
+    },
+    {
+      "id": "teahouse",
+      "kind": "job",
+      "d": 32.7,
+      "oldErr": 180,
+      "newErr": 0
+    },
+    {
+      "id": "expo_booth",
+      "kind": "job",
+      "d": 79.3,
+      "oldErr": 174.8,
+      "newErr": 0
+    },
+    {
+      "id": "tower_photographer",
+      "kind": "job",
+      "d": 2.7,
+      "oldErr": 179.8,
+      "newErr": 0
+    },
+    {
+      "id": "charity",
+      "kind": "charity",
+      "d": 32,
+      "oldErr": 150.7,
+      "newErr": 0
+    },
+    {
+      "id": "bench_river",
+      "kind": "rest",
+      "d": 16,
+      "oldErr": 170.9,
+      "newErr": 0
+    },
+    {
+      "id": "pharmacy_xiaguan",
+      "kind": "shop",
+      "d": 12.7,
+      "oldErr": 180,
+      "newErr": 0
+    },
+    {
+      "id": "dessert_shop",
+      "kind": "shop",
+      "d": 12.7,
+      "oldErr": 180,
+      "newErr": 0
+    },
+    {
+      "id": "changfen_shop",
+      "kind": "shop",
+      "d": 66.2,
+      "oldErr": 105.5,
+      "newErr": 0
+    },
+    {
+      "id": "convenience_shipai",
+      "kind": "shop",
+      "d": 83.1,
+      "oldErr": 148.5,
+      "newErr": 0
+    },
+    {
+      "id": "clinic",
+      "kind": "shop",
+      "d": 6.2,
+      "oldErr": 175,
+      "newErr": 0
+    },
+    {
+      "id": "final_stall",
+      "kind": "final",
+      "d": 34.4,
+      "oldErr": 170.3,
+      "newErr": 0
+    },
+    {
+      "id": "bench_liuhua",
+      "kind": "rest",
+      "d": 25.9,
+      "oldErr": 175.8,
+      "newErr": 0
+    },
+    {
+      "id": "bench_zhongda",
+      "kind": "rest",
+      "d": 60.2,
+      "oldErr": 175.3,
+      "newErr": 0
+    },
+    {
+      "id": "board_shipai",
+      "kind": "board",
+      "d": 35.2,
+      "oldErr": 173.7,
+      "newErr": 0
+    },
+    {
+      "id": "atm",
+      "kind": "view",
+      "d": 21.8,
+      "oldErr": 154.6,
+      "newErr": 0
+    }
+  ],
+  "badNew": [],
+  "rows": [
+    {
+      "id": "station_board",
+      "kind": "board",
+      "d": 11.3,
+      "oldErr": 163.5,
+      "newErr": 0
+    },
+    {
+      "id": "convenience_station",
+      "kind": "shop",
+      "d": 0,
+      "oldErr": 163.5,
+      "newErr": 0
+    },
+    {
+      "id": "home",
+      "kind": "home",
+      "d": 25.7,
+      "oldErr": 173.7,
+      "newErr": 0
+    },
+    {
+      "id": "delivery_station",
+      "kind": "job",
+      "d": 53.1,
+      "oldErr": 129.6,
+      "newErr": 0
+    },
+    {
+      "id": "teahouse",
+      "kind": "job",
+      "d": 32.7,
+      "oldErr": 180,
+      "newErr": 0
+    },
+    {
+      "id": "huacheng_musician",
+      "kind": "job",
+      "d": 10.1,
+      "oldErr": 30.8,
+      "newErr": 0
+    },
+    {
+      "id": "sorting_depot",
+      "kind": "job",
+      "d": 160,
+      "oldErr": 60,
+      "newErr": 0
+    },
+    {
+      "id": "expo_booth",
+      "kind": "job",
+      "d": 79.3,
+      "oldErr": 174.8,
+      "newErr": 0
+    },
+    {
+      "id": "tower_photographer",
+      "kind": "job",
+      "d": 2.7,
+      "oldErr": 179.8,
+      "newErr": 0
+    },
+    {
+      "id": "charity",
+      "kind": "charity",
+      "d": 32,
+      "oldErr": 150.7,
+      "newErr": 0
+    },
+    {
+      "id": "bench_yuexiu",
+      "kind": "rest",
+      "d": 12.3,
+      "oldErr": 2.4,
+      "newErr": 0
+    },
+    {
+      "id": "bench_river",
+      "kind": "rest",
+      "d": 16,
+      "oldErr": 170.9,
+      "newErr": 0
+    },
+    {
+      "id": "pharmacy_xiaguan",
+      "kind": "shop",
+      "d": 12.7,
+      "oldErr": 180,
+      "newErr": 0
+    },
+    {
+      "id": "wonton_shop",
+      "kind": "shop",
+      "d": 9.7,
+      "oldErr": 2.4,
+      "newErr": 0
+    },
+    {
+      "id": "dessert_shop",
+      "kind": "shop",
+      "d": 12.7,
+      "oldErr": 180,
+      "newErr": 0
+    },
+    {
+      "id": "changfen_shop",
+      "kind": "shop",
+      "d": 66.2,
+      "oldErr": 105.5,
+      "newErr": 0
+    },
+    {
+      "id": "convenience_shipai",
+      "kind": "shop",
+      "d": 83.1,
+      "oldErr": 148.5,
+      "newErr": 0
+    },
+    {
+      "id": "convenience_bj",
+      "kind": "shop",
+      "d": 26,
+      "oldErr": 3.9,
+      "newErr": 0
+    },
+    {
+      "id": "hospital",
+      "kind": "shop",
+      "d": 2.9,
+      "oldErr": 4.3,
+      "newErr": 0
+    },
+    {
+      "id": "clinic",
+      "kind": "shop",
+      "d": 6.2,
+      "oldErr": 175,
+      "newErr": 0
+    },
+    {
+      "id": "final_stall",
+      "kind": "final",
+      "d": 34.4,
+      "oldErr": 170.3,
+      "newErr": 0
+    },
+    {
+      "id": "bench_liuhua",
+      "kind": "rest",
+      "d": 25.9,
+      "oldErr": 175.8,
+      "newErr": 0
+    },
+    {
+      "id": "bench_huacheng",
+      "kind": "rest",
+      "d": 17.3,
+      "oldErr": 0,
+      "newErr": 0
+    },
+    {
+      "id": "bench_zhongda",
+      "kind": "rest",
+      "d": 60.2,
+      "oldErr": 175.3,
+      "newErr": 0
+    },
+    {
+      "id": "bench_baiyun",
+      "kind": "rest",
+      "d": 53.5,
+      "oldErr": 5.2,
+      "newErr": 0
+    },
+    {
+      "id": "board_shipai",
+      "kind": "board",
+      "d": 35.2,
+      "oldErr": 173.7,
+      "newErr": 0
+    },
+    {
+      "id": "board_tianhe",
+      "kind": "board",
+      "d": 49.8,
+      "oldErr": 2.7,
+      "newErr": 0
+    },
+    {
+      "id": "herbal_shop",
+      "kind": "shop",
+      "d": 5.8,
+      "oldErr": 3.9,
+      "newErr": 0
+    },
+    {
+      "id": "newsstand",
+      "kind": "shop",
+      "d": 41.3,
+      "oldErr": 3.9,
+      "newErr": 0
+    },
+    {
+      "id": "bakery",
+      "kind": "shop",
+      "d": 30.2,
+      "oldErr": 2.4,
+      "newErr": 0
+    },
+    {
+      "id": "fruit_stand",
+      "kind": "shop",
+      "d": 64.6,
+      "oldErr": 0,
+      "newErr": 0
+    },
+    {
+      "id": "atm",
+      "kind": "view",
+      "d": 21.8,
+      "oldErr": 154.6,
+      "newErr": 0
+    },
+    {
+      "id": "toilet",
+      "kind": "amenity",
+      "d": 7.4,
+      "oldErr": 2.4,
+      "newErr": 0
+    }
+  ]
+}

@@ -7,11 +7,39 @@
 (function () {
   "use strict";
   const D = window.GAME_DATA;
+  const M = window.MapSystem;
   const T = window.THREE;
   let scene = null;
   let npcs = [];
+  let shadowMesh = null;
+  const placements = [];
+
+  // 人体尺度统一（M1）：全场景 unitsPerMeter=2 → 1.65m 的人 = 3.3 世界单位高。
+  // makeNpc 原始模型头顶 2.6 单位，整体放大到 3.3 后与玩家眼高 3.36 / 行人 3.3 一致。
+  const UPM = (D && D.WORLD && D.WORLD.unitsPerMeter) || 2;
+  const NPC_HEIGHT = 1.65 * UPM;      // 3.3
+  const NPC_MODEL_H = 2.6;            // 原模型头顶高度（头 y=2.3 + 半径 0.3）
+  const NPC_SCALE = NPC_HEIGHT / NPC_MODEL_H;
 
   function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
+
+  // 最近道路点与 POI/ NPC 的朝向（局部 +z 对准道路）：yaw = atan2(dx, dz)
+  function nearestRoadPoint(x, y) {
+    let best = null, bestD = Infinity;
+    (D.ROADS || []).forEach(r => {
+      const pts = r.pts || [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const ax = pts[i][0], ay = pts[i][1], bx = pts[i + 1][0], by = pts[i + 1][1];
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+        let t = ((x - ax) * dx + (y - ay) * dy) / l2;
+        t = Math.max(0, Math.min(1, t));
+        const px = ax + dx * t, py = ay + dy * t;
+        const d = (x - px) ** 2 + (y - py) ** 2;
+        if (d < bestD) { bestD = d; best = { x: px, y: py }; }
+      }
+    });
+    return best;
+  }
 
   // NPC 注册表：name / role / poi / 衣服色 / 道具
   function buildRegistry() {
@@ -124,6 +152,7 @@
       cs.position.set(0.5, 0.9, 0); g.add(cs);
     }
     g.userData = { def, legL, legR, armL, armR, phase: def.seed * 6.28 };
+    g.scale.setScalar(NPC_SCALE); // 2.6 → 3.3 单位高（1.65m）
     return g;
   }
 
@@ -131,16 +160,48 @@
     scene = targetScene;
     if (!scene || !T) return;
     npcs = [];
-    buildRegistry().forEach(def => {
-      const g = makeNpc(def);
-      // 站在 POI 旁偏移一点，不压住交互点
+    placements.length = 0;
+    const defs = buildRegistry();
+    defs.forEach(def => {
+      // 站在 POI 旁偏移一点，不压住交互点；若落进碰撞盒/水里则回到最近可行走点
       const ox = (def.seed - 0.5) * 4;
       const oy = (hash(def.seed * 9) - 0.5) * 4;
-      g.position.set(def.x + ox, 0, def.y + oy);
-      g.rotation.y = hash(def.seed * 3) * Math.PI * 2;
+      let x = def.x + ox, y = def.y + oy;
+      // 与玩家同一碰撞半径 0.8 判定（NPC 不参与碰撞，不需要更宽的 1.2）
+      const bad = (M && M.isWalkable && !M.isWalkable(x, y, 0.8)) || (M && M.isWater && M.isWater(x, y));
+      if (bad && M && M.findNearestWalkable) {
+        const cand = M.findNearestWalkable(x, y, 12);
+        if (cand) { x = cand.x; y = cand.y; }
+      }
+      const g = makeNpc(def);
+      g.position.set(x, 0, y);
+      // 面朝最近道路（旧实现 hash(seed)*2π 随机 → 9/25 背对街道）
+      const road = nearestRoadPoint(x, y);
+      g.rotation.y = road ? Math.atan2(road.x - x, road.y - y) : 0;
       scene.add(g);
       npcs.push(g);
+      placements.push({ name: def.name, role: def.role, x: x, y: y, yaw: g.rotation.y, road: road });
     });
+    buildContactShadows();
+  }
+
+  // 假接触阴影（M18）：NPC 位置固定，一次性 InstancedMesh 即可，1 draw call。
+  function buildContactShadows() {
+    if (!T || !npcs.length) return;
+    const geo = new T.CircleGeometry(0.85, 14);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new T.MeshBasicMaterial({ color: 0x1c1a16, transparent: true, opacity: 0.24, depthWrite: false });
+    shadowMesh = new T.InstancedMesh(geo, mat, npcs.length);
+    shadowMesh.frustumCulled = false;
+    shadowMesh.renderOrder = 1;
+    const m = new T.Matrix4(), p = new T.Vector3(), q = new T.Quaternion(), s = new T.Vector3(1, 1, 0.7);
+    npcs.forEach((g, i) => {
+      p.set(g.position.x, 0.035, g.position.z);
+      m.compose(p, q, s);
+      shadowMesh.setMatrixAt(i, m);
+    });
+    shadowMesh.instanceMatrix.needsUpdate = true;
+    scene.add(shadowMesh);
   }
 
   // 每帧：靠近转身面向玩家 + 空闲摆臂
@@ -167,5 +228,38 @@
     });
   }
 
-  window.Npcs3D = { build: build, update: update, count: () => npcs.length };
+  window.Npcs3D = {
+    build: build,
+    update: update,
+    count: () => npcs.length,
+    // 调试/验证：身高、朝向最近道路误差、位置可行走性
+    debug: function () {
+      const rows = placements.map(p => {
+        let roadErr = null;
+        if (p.road) {
+          const tx = (p.road.x - p.x), tz = (p.road.y - p.y);
+          const tl = Math.hypot(tx, tz) || 1;
+          const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+          const dot = (fx * tx + fz * tz) / tl;
+          roadErr = +(Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI).toFixed(1);
+        }
+        return {
+          name: p.name, x: +p.x.toFixed(1), y: +p.y.toFixed(1),
+          yaw: +p.yaw.toFixed(2), roadErr: roadErr,
+          walkable: M && M.isWalkable ? M.isWalkable(p.x, p.y, 0.8) : null,
+          water: M && M.isWater ? M.isWater(p.x, p.y) : null
+        };
+      });
+      const badOrient = rows.filter(r => r.roadErr != null && r.roadErr > 90).length;
+      const unwalkable = rows.filter(r => r.walkable === false || r.water === true).length;
+      const badRoadErr = rows.filter(r => r.roadErr != null && r.roadErr > 15).length;
+      return {
+        count: npcs.length,
+        scale: +NPC_SCALE.toFixed(3),
+        height: +(NPC_MODEL_H * NPC_SCALE).toFixed(2),
+        badOrient: badOrient, badRoadErr: badRoadErr, unwalkable: unwalkable,
+        rows: rows
+      };
+    }
+  };
 })();
