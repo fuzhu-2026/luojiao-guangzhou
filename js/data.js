@@ -128,6 +128,11 @@
     { id: "pazhou", draw: "expo", name: "琶洲 · 广交会展馆", x: 2570, y: 1480, labelY: 54, landmark: true },
     { id: "zhongda", draw: "gate", name: "中山大学", x: 1400, y: 1590, labelY: 47, landmark: true },
     { id: "baiyun", draw: "mountain", name: "白云山", sub: "摩星岭 382m", x: 1510, y: 230, labelY: 0, landmark: true },
+    { id: "zhenhai", draw: "zhenhai", name: "镇海楼", sub: "越秀山 · 五层楼", x: 945, y: 470, labelY: 0, landmark: true },
+    { id: "sacred-heart", draw: "cathedral", name: "石室圣心大教堂", x: 975, y: 1005, labelY: 0, landmark: true },
+    { id: "customs", draw: "customs", name: "粤海关大钟楼", x: 798, y: 1088, labelY: 0, landmark: true },
+    { id: "haixinsha", draw: "haixinsha", name: "海心沙", x: 1848, y: 942, labelY: 0, landmark: true },
+    { id: "opera", draw: "opera", name: "广州大剧院", x: 1918, y: 936, labelY: 0, landmark: true },
     { id: "haizhu-bridge", draw: "bridge", name: "海珠桥", x: 1160, y: 1228, labelY: 0, landmark: false }
   ];
 
@@ -429,40 +434,101 @@
     }
   };
 
+  // 参考真实广州地铁（压缩布局，站序与换乘关系对齐实线）：
+  // 1 号线（黄）西塱—广州东站；2 号线（蓝）嘉禾望岗—广州南站；
+  // 3 号线（橙）机场北—番禺广场；5 号线（红）滘口—文冲；
+  // 6 号线（紫红）浔峰岗—香雪；8 号线（蓝绿）滘心—万胜围；
+  // APM 线（青绿）林和西—广州塔。地图为艺术压缩，站间距已按剧情节奏重排。
   const TRANSIT_STOPS = [
+    // —— 1 号线 ——
+    { id: "fangcun", name: "芳村", x: 600, y: 1060, modes: ["metro", "bus"] },
+    { id: "huangsha", name: "黄沙", x: 740, y: 1030, modes: ["metro", "bus"] },
+    { id: "chenclan", name: "陈家祠", x: 760, y: 844, modes: ["metro", "bus"] },
+    { id: "ximenkou", name: "西门口", x: 940, y: 900, modes: ["metro"] },
+    { id: "gongyuanqian", name: "公园前", x: 1118, y: 936, modes: ["metro", "bus"] },
+    { id: "nongjiangsuo", name: "农讲所", x: 1250, y: 950, modes: ["metro"] },
+    { id: "dongshankou", name: "东山口", x: 1500, y: 820, modes: ["metro", "bus"] },
+    { id: "yangji", name: "杨箕", x: 1650, y: 780, modes: ["metro"] },
+    { id: "tiyuxilu", name: "体育西路", x: 1958, y: 752, modes: ["metro", "bus"] },
+    { id: "tianhe", name: "天河体育中心", x: 2112, y: 766, modes: ["metro", "bus"] },
+    { id: "guangzhoudong", name: "广州东站", x: 2512, y: 658, modes: ["metro", "bus"] },
+    // —— 2 号线 ——
     { id: "gzstation", name: "广州站", x: 552, y: 666, modes: ["metro", "bus"] },
     { id: "yuexiu", name: "越秀公园", x: 1118, y: 606, modes: ["metro", "bus"] },
-    { id: "chenclan", name: "陈家祠", x: 760, y: 844, modes: ["metro", "bus"] },
-    { id: "shangxiajiu", name: "上下九", x: 872, y: 990, modes: ["bus"] },
-    { id: "gongyuanqian", name: "公园前", x: 1118, y: 936, modes: ["metro", "bus"] },
-    { id: "beijingroad", name: "北京路", x: 1214, y: 874, modes: ["bus"] },
-    { id: "wenming", name: "文明路", x: 1128, y: 1052, modes: ["bus"] },
-    { id: "shipai", name: "石牌村", x: 1692, y: 796, modes: ["bus"] },
-    { id: "tiyuxilu", name: "体育西路", x: 1958, y: 752, modes: ["metro", "bus"] },
-    { id: "tianhe", name: "天河体育中心", x: 2112, y: 766, modes: ["bus"] },
-    { id: "guangzhoudong", name: "广州东站", x: 2512, y: 658, modes: ["metro", "bus"] },
-    { id: "zhujiang", name: "珠江新城", x: 1992, y: 872, modes: ["metro"] },
+    { id: "jiniantang", name: "纪念堂", x: 1118, y: 770, modes: ["metro"] },
     { id: "haizhu", name: "海珠广场", x: 1082, y: 1384, modes: ["metro", "bus"] },
+    { id: "shi2gong", name: "市二宫", x: 1080, y: 1470, modes: ["metro"] },
     { id: "jiangnanxi", name: "江南西", x: 1200, y: 1582, modes: ["metro"] },
-    { id: "zhongda", name: "中山大学", x: 1362, y: 1632, modes: ["metro", "bus"] },
+    { id: "changgang", name: "昌岗", x: 1150, y: 1680, modes: ["metro", "bus"] },
+    // —— 3 号线 ——
+    { id: "linhexi", name: "林和西", x: 2040, y: 700, modes: ["metro"] },
+    { id: "zhujiang", name: "珠江新城", x: 1992, y: 872, modes: ["metro"] },
     { id: "cantontower", name: "广州塔", x: 1702, y: 1432, modes: ["metro", "bus"] },
     { id: "kecun", name: "客村", x: 1496, y: 1436, modes: ["metro"] },
+    // —— 5 号线 ——
+    { id: "jiaokou", name: "滘口", x: 430, y: 1060, modes: ["metro"] },
+    { id: "zhongshan8", name: "中山八", x: 570, y: 950, modes: ["metro"] },
+    { id: "xicun", name: "西村", x: 570, y: 790, modes: ["metro"] },
+    { id: "xiaobei", name: "小北", x: 1180, y: 700, modes: ["metro"] },
+    { id: "quzhuang", name: "区庄", x: 1400, y: 700, modes: ["metro"] },
+    { id: "wuyangcun", name: "五羊邨", x: 1780, y: 800, modes: ["metro"] },
+    { id: "liede", name: "猎德", x: 2150, y: 900, modes: ["metro"] },
+    // —— 6 号线 ——
+    { id: "wenhua", name: "文化公园", x: 830, y: 1050, modes: ["metro"] },
+    { id: "yidelu", name: "一德路", x: 920, y: 1040, modes: ["metro"] },
+    { id: "beijingroad", name: "北京路", x: 1214, y: 874, modes: ["metro", "bus"] },
+    { id: "donghu", name: "东湖", x: 1430, y: 865, modes: ["metro"] },
+    { id: "huanghuagang", name: "黄花岗", x: 1520, y: 650, modes: ["metro"] },
+    { id: "yantang", name: "燕塘", x: 1830, y: 670, modes: ["metro"] },
+    // —— 8 号线 ——
+    { id: "hualinsi", name: "华林寺", x: 870, y: 940, modes: ["metro"] },
+    { id: "tongfuxi", name: "同福西", x: 950, y: 1310, modes: ["metro"] },
+    { id: "fenghuangxincun", name: "凤凰新村", x: 1040, y: 1360, modes: ["metro"] },
+    { id: "baogangdadao", name: "宝岗大道", x: 1160, y: 1540, modes: ["metro"] },
+    { id: "zhongda", name: "中山大学", x: 1362, y: 1632, modes: ["metro", "bus"] },
+    { id: "chigang", name: "赤岗", x: 1600, y: 1420, modes: ["metro"] },
     { id: "pazhou", name: "琶洲", x: 2508, y: 1504, modes: ["metro", "bus"] },
+    { id: "wanshengwei", name: "万胜围", x: 2650, y: 1560, modes: ["metro"] },
+    // —— APM 线 ——
+    { id: "huacheng", name: "花城广场", x: 1980, y: 840, modes: ["metro"] },
+    { id: "dajuyuan", name: "大剧院", x: 1910, y: 880, modes: ["metro"] },
+    { id: "haixinsha", name: "海心沙", x: 1830, y: 920, modes: ["metro"] },
+    // —— 只有公交的旧站 ——
+    { id: "shangxiajiu", name: "上下九", x: 872, y: 990, modes: ["bus"] },
+    { id: "wenming", name: "文明路", x: 1128, y: 1052, modes: ["bus"] },
+    { id: "shipai", name: "石牌村", x: 1692, y: 796, modes: ["bus"] },
     { id: "shamian", name: "沙面", x: 748, y: 1116, modes: ["bus"] }
   ];
 
+  // 广州地铁官方线路色（按手绘纸面风格略作柔化），换乘站由多线共用站点自动生成。
   const TRANSIT_LINES = [
     {
-      id: "metro1", name: "地铁1号线", short: "1号线", mode: "metro", color: "#b68a35",
-      stops: ["gzstation", "chenclan", "gongyuanqian", "tiyuxilu", "guangzhoudong"]
+      id: "metro1", name: "地铁1号线", short: "1号线", mode: "metro", color: "#d8b23f",
+      stops: ["fangcun", "huangsha", "chenclan", "ximenkou", "gongyuanqian", "nongjiangsuo", "dongshankou", "yangji", "tiyuxilu", "tianhe", "guangzhoudong"]
     },
     {
-      id: "metro2", name: "地铁2号线", short: "2号线", mode: "metro", color: "#3f6c83",
-      stops: ["gzstation", "yuexiu", "gongyuanqian", "haizhu", "jiangnanxi", "zhongda"]
+      id: "metro2", name: "地铁2号线", short: "2号线", mode: "metro", color: "#2f6c8f",
+      stops: ["gzstation", "yuexiu", "jiniantang", "gongyuanqian", "haizhu", "shi2gong", "jiangnanxi", "changgang"]
     },
     {
-      id: "metro3", name: "地铁3号线", short: "3号线", mode: "metro", color: "#a55b45",
-      stops: ["tiyuxilu", "zhujiang", "cantontower", "kecun", "pazhou"]
+      id: "metro3", name: "地铁3号线", short: "3号线", mode: "metro", color: "#d08450",
+      stops: ["guangzhoudong", "linhexi", "tiyuxilu", "zhujiang", "cantontower", "kecun"]
+    },
+    {
+      id: "metro5", name: "地铁5号线", short: "5号线", mode: "metro", color: "#b2473f",
+      stops: ["jiaokou", "zhongshan8", "xicun", "gzstation", "xiaobei", "quzhuang", "yangji", "wuyangcun", "zhujiang", "liede"]
+    },
+    {
+      id: "metro6", name: "地铁6号线", short: "6号线", mode: "metro", color: "#8a4166",
+      stops: ["huangsha", "wenhua", "yidelu", "beijingroad", "donghu", "dongshankou", "quzhuang", "huanghuagang", "yantang"]
+    },
+    {
+      id: "metro8", name: "地铁8号线", short: "8号线", mode: "metro", color: "#3e8a86",
+      stops: ["chenclan", "hualinsi", "wenhua", "tongfuxi", "fenghuangxincun", "baogangdadao", "changgang", "zhongda", "kecun", "chigang", "pazhou", "wanshengwei"]
+    },
+    {
+      id: "apm", name: "APM 旅客自动输送线", short: "APM", mode: "metro", color: "#4f9d8f",
+      stops: ["linhexi", "huacheng", "dajuyuan", "haixinsha", "cantontower"]
     },
     {
       id: "bus1", name: "B1 环市线", short: "B1", mode: "bus", color: "#6b8161",
