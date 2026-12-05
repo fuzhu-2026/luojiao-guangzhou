@@ -696,11 +696,12 @@
     for (const c of current.colliders) {
       if (x + r > c.x && x - r < c.x + c.w && y + r > c.y && y - r < c.y + c.h) return false;
     }
-    // 地铁：闸机通道需持票/已进站；屏蔽门需已登车
+    // 地铁：闸机线未过闸（entered）前双向不可越过，持票也须走闸机热点，
+    // 防止绕到站台后 metroBoard 因未 entered 拒登车卡死；屏蔽门需已登车
     if (current.type === "metro") {
       const ms = current.metroState || {};
       const inGap = Math.abs(x) < 3.2;
-      if (inGap && y > 7.0 && y < 9.0 && !ms.ticket && !ms.entered) return false;
+      if (inGap && y > 7.0 && y < 9.0 && !ms.entered) return false;
       if (y < -7.0 && !ms.boarded) return false;
     }
     return true;
