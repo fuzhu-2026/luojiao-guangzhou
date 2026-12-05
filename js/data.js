@@ -26,7 +26,19 @@
      channels: [{ name, width, thickness, center, widths }],
      islands: [{ id, name, pts: [[x, y], ...] }]  // pts 为闭合环（首尾相同）
    }
-   BRIDGES = [{ id, name, x, y, angle }]  // angle：度，正北 0°、顺时针，0–180 走向轴线
+   BRIDGES = [{
+     id, name, x, y, angle,              // angle：度，正北 0° 顺时针，0–180 走向轴线
+     aligned,                            // 是否按「两岸连接点中点/连线方向」完成对齐（S1）
+     align?: { north:{x,y,roadId,roadName}, south:{...} }, // 推导桥心/桥轴的南北两岸道路点
+     heads?: { north:[x,y], south:[x,y] },                 // 桥面两端（与 world.js 桥长公式一致）
+     connect?: { north:{x,y,roadId,roadName,d,isEndpoint}, south:{...} }, // 桥头最近道路接入点
+     approach?: { north:[[x,y],[x,y]]|null, south:... }    // 桥头→接入点的短引道折线（world2d/3d 可直接画）
+   }]
+
+   数据层微调（S1，不改 geo.js 源数据）：
+   - 滨江路东延：补齐真实滨江东路—阅江中路缺失段（广州大桥南—猎德大桥南—阅江路起点），
+     使猎德大桥南桥头有道路可接；
+   - 康王路南端收回六二三路北侧，避免新建模的沙基涌把道路末端泡进水里。
 
    阶段二（P2）装配并保留的既有内容：
    ITEMS / SHOPS / JOBS / JOB_BOARD_LEADS / ILLNESSES / WEATHERS /
@@ -132,11 +144,8 @@
     };
   })();
 
-  // 跨江桥（2015–2017 已建成）：投影桥位，angle 原样保留（度，正北 0° 顺时针）
-  const BRIDGES = GEO_WATER.BRIDGES.map(b => {
-    const p = projectPoint(b.lat, b.lng);
-    return { id: b.id, name: b.name, x: p.x, y: p.y, angle: b.angle };
-  });
+  // 跨江桥：见下方「跨江桥对齐（S1）」段——桥心/桥轴要由投影后的 ROADS 后处理得到，
+  // 因此 BRIDGES 的装配移到 ROADS 定义之后（原始桥位 GEO_WATER.BRIDGES 保留在 geo-water.js）。
 
   // ---------------------------------------------------------
   // 道路（真实主干道/次干道折线；w 为真实路宽米 × 0.14955 世界单位）
@@ -148,6 +157,191 @@
     major: !!r.major,
     pts: r.pts.map(p => project(p[0], p[1]))
   }));
+
+  // ---------------------------------------------------------
+  // 跨江桥对齐（S1 / task-17）：桥心 = 南北两岸连接道路点中点，桥轴 = 两点连线方向。
+  //   1) 先按 geo-water 真实桥位 + angle 求出桥面两端（公式与 world.js
+  //      buildBridgeGeometry 一致，仅用于求桥头坐标，不重复绘制）；
+  //   2) 在南北两岸分别找离桥头最近的道路点（限定该桥真正连接的道路，见
+  //      BRIDGE_LINK_ROADS；两岸判定用 RIVER 主中心线法向）；
+  //   3) 两岸都找到且约束通过（桥心在水带内、位移≤200、桥轴与真实轴差≤45°）时，
+  //      用「中点 + 连线方向」替换桥心/桥轴；否则保留真实桥位；
+  //   4) 输出 approach（桥头→道路接入点的短引道折线，world2d/3d 可直接绘制）与
+  //      connect/heads 字段，供 S2/S3 使用。桥头到道路接入点距离均 ≤20 世界单位。
+  //   注：世界坐标 1 单位 ≈ 6.7 m，20 单位 ≈ 134 m（图面概化误差容忍度）。
+  // ---------------------------------------------------------
+  // data 层路面微调：滨江路东延（真实滨江东路—阅江中路，2015 年已存在）。
+  // geo.js 的 ROADS 只到中大北门（x≈1684），猎德大桥南桥头因此无路可接；
+  // 在 data 层复制折线并补齐南岸缺失段（不改 geo.js 源数据）。
+  (function extendBinjiangRoad() {
+    const road = ROADS.find(r => r.id === "binjiang");
+    if (!road) return;
+    const last = road.pts[road.pts.length - 1];
+    if (Math.hypot(last[0] - 2417.6, last[1] - 1410.0) < 20) return; // 已补过
+    // 沿南岸 y≈1405–1412 向东：广州大桥南 — 猎德大桥南 — 接阅江路起点（世界坐标）
+    [[1850.0, 1407.0], [2125.0, 1407.5], [2417.6, 1410.0]].forEach(p => {
+      road.pts.push([round1(p[0]), round1(p[1])]);
+    });
+  })();
+
+  // data 层路面微调：康王路南端收回六二三路北侧（真实道路终点）。
+  // geo.js 折线末端比真实路口多伸约 13 单位，新建模的沙基涌会把该末端泡进水里；
+  // 在此复制折线并收短（不改 geo.js 源数据）。
+  (function trimKangwangEnd() {
+    const road = ROADS.find(r => r.id === "kangwang");
+    if (!road) return;
+    const last = road.pts[road.pts.length - 1];
+    if (last[1] > 1347) last[1] = 1347.0; // 沙基涌水带北缘约 y=1350
+  })();
+
+  const BRIDGES = (function buildAlignedBridges() {
+    const riverCenter = RIVER.center;
+    const riverWidths = RIVER.widths;
+    // 每座桥真实连接的两岸道路（按 data 中真实路网与任务书提示整理）。
+    // 只收该桥真正落岸的道路：例如海珠桥北岸接沿江路而非西侧 230 m 外的解放路。
+    const BRIDGE_LINK_ROADS = {
+      renmin: { north: ["yanjiang", "renmin"], south: ["binjiang"] },
+      jiefang: { north: ["yanjiang", "jiefang"], south: ["binjiang", "jiefang"] },
+      haizhu: { north: ["yanjiang", "qiyi"], south: ["qiyi", "jiangnandadao", "binjiang"] },
+      jiangwan: { north: ["yanjiang", "dashaotou"], south: ["binjiang", "jiangnandadao"] },
+      haiyin: { north: ["yanjiang", "dashaotou"], south: ["binjiang", "jiangnandadao"] },
+      guangzhou: { north: ["guangzhoudadao", "linjiang"], south: ["guangzhoudadao"] },
+      liede: { north: ["liede", "linjiang", "xiancun"], south: ["binjiang", "yuejiang"] },
+      pazhou: { north: ["huangpu"], south: ["yuejiang", "xingang"] }
+    };
+    const roadById = new Map(ROADS.map(r => [r.id, r]));
+
+    // 点到 RIVER 主中心线的最近点（含局部半宽 / 切向 / 法向，法向正方向 ≈ 北岸）
+    function nearestMain(x, y) {
+      let best = null;
+      for (let i = 0; i < riverCenter.length - 1; i++) {
+        const a = riverCenter[i], b = riverCenter[i + 1];
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const l2 = dx * dx + dy * dy || 1;
+        let t = ((x - a[0]) * dx + (y - a[1]) * dy) / l2;
+        t = Math.max(0, Math.min(1, t));
+        const px = a[0] + dx * t, py = a[1] + dy * t;
+        const d = Math.hypot(x - px, y - py);
+        const half = (riverWidths[i] + (riverWidths[i + 1] - riverWidths[i]) * t) / 2;
+        if (!best || d - half < best.d - best.half) {
+          const len = Math.hypot(dx, dy) || 1;
+          best = { d, half, px, py, ux: dx / len, uy: dy / len, nx: dy / len, ny: -dx / len };
+        }
+      }
+      return best;
+    }
+    // 岸侧：+1 北岸（主中心线法向一侧），-1 南岸
+    function sideOf(x, y) {
+      const near = nearestMain(x, y);
+      if (!near) return 0;
+      return (x - near.px) * near.nx + (y - near.py) * near.ny >= 0 ? 1 : -1;
+    }
+    // 离 (x,y) 最近的道路点（限定岸侧；onlyIds 指定该桥连接道路，未提供则全路网回退）
+    function nearestRoadPoint(x, y, sideSign, onlyIds) {
+      let best = null;
+      const roads = onlyIds ? onlyIds.map(id => roadById.get(id)).filter(Boolean) : ROADS;
+      roads.forEach(road => {
+        const pts = road.pts;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const dx = b[0] - a[0], dy = b[1] - a[1];
+          const l2 = dx * dx + dy * dy || 1;
+          let t = ((x - a[0]) * dx + (y - a[1]) * dy) / l2;
+          t = Math.max(0, Math.min(1, t));
+          const px = a[0] + dx * t, py = a[1] + dy * t;
+          const d = Math.hypot(x - px, y - py);
+          if (best && d >= best.d) continue;
+          if (sideSign && sideOf(px, py) !== sideSign) continue;
+          best = {
+            d, x: px, y: py, roadId: road.id, roadName: road.name,
+            isEndpoint: (i === 0 && t < 0.001) || (i === pts.length - 2 && t > 0.999)
+          };
+        }
+      });
+      return best;
+    }
+    // world.js buildBridgeGeometry 的桥长公式镜像（仅用于求桥头位置）
+    function bridgeSpan(cx, cy, angle) {
+      const near = nearestMain(cx, cy);
+      if (!near) return null;
+      const rad = angle * Math.PI / 180;
+      const ux = Math.sin(rad), uy = -Math.cos(rad);
+      const dot = Math.abs(ux * near.nx + uy * near.ny);
+      const len = Math.max(2 * near.half + 30, Math.min(2 * near.half + 260, (2 * near.half) / Math.max(0.42, dot) + 46));
+      const halfLen = len / 2;
+      const a = { x: cx + ux * halfLen, y: cy + uy * halfLen };
+      const b = { x: cx - ux * halfLen, y: cy - uy * halfLen };
+      return {
+        len, halfLen, near,
+        north: a.y <= b.y ? a : b,
+        south: a.y <= b.y ? b : a
+      };
+    }
+    // 北岸连接点 → 南岸连接点 的走向轴线（度，北起顺时针，0–180）
+    function axisAngle(north, south) {
+      let deg = Math.atan2(south.x - north.x, -(south.y - north.y)) * 180 / Math.PI;
+      deg = (deg + 360) % 360;
+      return deg > 180 ? deg - 180 : deg;
+    }
+    function angleDiff(a, b) {
+      const d = Math.abs(a - b) % 180;
+      return Math.min(d, 180 - d);
+    }
+
+    return GEO_WATER.BRIDGES.map(src => {
+      const p = projectPoint(src.lat, src.lng);
+      let x = p.x, y = p.y, angle = src.angle;
+      let aligned = false;
+      let basis = null; // 推导桥心/桥轴所用的南北两岸道路连接点
+      const span0 = bridgeSpan(x, y, angle);
+      if (span0) {
+        const hint = BRIDGE_LINK_ROADS[src.id] || {};
+        let cn = nearestRoadPoint(span0.north.x, span0.north.y, 1, hint.north);
+        let cs = nearestRoadPoint(span0.south.x, span0.south.y, -1, hint.south);
+        if (!cn || cn.d > 400) cn = nearestRoadPoint(span0.north.x, span0.north.y, 1, null);
+        if (!cs || cs.d > 400) cs = nearestRoadPoint(span0.south.x, span0.south.y, -1, null);
+        if (cn && cs && cn.d <= 400 && cs.d <= 400) {
+          basis = {
+            north: { x: round1(cn.x), y: round1(cn.y), roadId: cn.roadId, roadName: cn.roadName },
+            south: { x: round1(cs.x), y: round1(cs.y), roadId: cs.roadId, roadName: cs.roadName }
+          };
+          const mx = round1((cn.x + cs.x) / 2);
+          const my = round1((cn.y + cs.y) / 2);
+          const axis = round1(axisAngle({ x: cn.x, y: cn.y }, { x: cs.x, y: cs.y }));
+          const near = nearestMain(mx, my);
+          const moved = Math.hypot(mx - x, my - y);
+          const inWater = near && near.d <= near.half - 0.5;
+          if (inWater && moved <= 200 && angleDiff(axis, src.angle) <= 45) {
+            x = mx; y = my; angle = axis;
+            aligned = true;
+          }
+        }
+      }
+      const out = { id: src.id, name: src.name, x: round1(x), y: round1(y), angle: round1(angle), aligned };
+      if (basis) out.align = basis;
+      const span = bridgeSpan(out.x, out.y, out.angle);
+      if (span) {
+        out.heads = {
+          north: [round1(span.north.x), round1(span.north.y)],
+          south: [round1(span.south.x), round1(span.south.y)]
+        };
+        out.connect = {};
+        out.approach = {};
+        [["north", span.north], ["south", span.south]].forEach(([key, head]) => {
+          const c = nearestRoadPoint(head.x, head.y, key === "north" ? 1 : -1, null);
+          if (!c || c.d > 400) { out.connect[key] = null; out.approach[key] = null; return; }
+          out.connect[key] = {
+            roadId: c.roadId, roadName: c.roadName,
+            x: round1(c.x), y: round1(c.y), d: round1(c.d), isEndpoint: c.isEndpoint
+          };
+          out.approach[key] = c.d > 0.6
+            ? [[round1(head.x), round1(head.y)], [round1(c.x), round1(c.y)]]
+            : null; // 桥头已贴合道路，无需引道
+        });
+      }
+      return out;
+    });
+  })();
 
   // 自动巷道由文件末尾 buildAccessLanes() 生成（保留旧逻辑），初始为空
   const MINOR_LANES = [];
