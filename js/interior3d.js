@@ -11,6 +11,25 @@
   const T = window.THREE;
   const EYE = 3.36; // 1.68m
 
+  // 同一画布只允许一个 WebGLRenderer：先创建者登记实例，后创建者复用。
+  // Interior3D 在绑定阶段先 init，View3D.init 稍后对同一 canvas 的第二次
+  // new WebGLRenderer(...) 从这里拿回同一实例，避免两个 renderer 的
+  // GL 状态/程序缓存互相踩踏。复用时不动属主已设好的像素比/编码/阴影。
+  const sharedRenderers = T ? new Map() : null;
+  if (T && !T.__LJSharedRenderer) {
+    const NativeRenderer = T.WebGLRenderer;
+    const SharedRenderer = function (options) {
+      const cv = options && options.canvas;
+      if (cv && sharedRenderers.has(cv)) return sharedRenderers.get(cv);
+      const inst = new NativeRenderer(options);
+      if (cv) sharedRenderers.set(cv, inst);
+      return inst;
+    };
+    SharedRenderer.prototype = NativeRenderer.prototype;
+    T.WebGLRenderer = SharedRenderer;
+    T.__LJSharedRenderer = true;
+  }
+
   let renderer = null;
   let scene = null;
   let camera = null;
@@ -677,11 +696,12 @@
     for (const c of current.colliders) {
       if (x + r > c.x && x - r < c.x + c.w && y + r > c.y && y - r < c.y + c.h) return false;
     }
-    // 地铁：闸机通道需持票/已进站；屏蔽门需已登车
+    // 地铁：闸机线未过闸（entered）前双向不可越过，持票也须走闸机热点，
+    // 防止绕到站台后 metroBoard 因未 entered 拒登车卡死；屏蔽门需已登车
     if (current.type === "metro") {
       const ms = current.metroState || {};
       const inGap = Math.abs(x) < 3.2;
-      if (inGap && y > 7.0 && y < 9.0 && !ms.ticket && !ms.entered) return false;
+      if (inGap && y > 7.0 && y < 9.0 && !ms.entered) return false;
       if (y < -7.0 && !ms.boarded) return false;
     }
     return true;
