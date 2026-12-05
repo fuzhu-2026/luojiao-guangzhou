@@ -1,0 +1,29 @@
+{
+  "title": "HARNESS-OK",
+  "info": {
+    "title": "HARNESS-OK",
+    "ready": true,
+    "riverPts": 50,
+    "widths": 50,
+    "widthRange": [
+      21.834193954227676,
+      161.66276482548028
+    ],
+    "channels": 2,
+    "islands": [
+      "ersha",
+      "shamian",
+      "haixinsha"
+    ],
+    "bridges": 8,
+    "colliders": 2676,
+    "renderer": true
+  },
+  "fps": {
+    "frames": 661,
+    "avgFps": 165.2,
+    "medianMs": 6.1,
+    "p95Ms": 6.2
+  },
+  "errors": []
+}
