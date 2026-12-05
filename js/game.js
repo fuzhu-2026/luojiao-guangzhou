@@ -2117,7 +2117,8 @@
       return;
     }
     const ad = state.activeDelivery;
-    const remaining = Math.max(0, Math.ceil(ad.deadline - state.minuteOfDay));
+    // 用 remainingDeliveryMinutes（基于 deadlineAbs），旧字段 ad.deadline 已不存在，会显示 NaN
+    const remaining = Math.max(0, Math.ceil(remainingDeliveryMinutes(ad)));
     const next = ad.stops.find(s => !s.done);
     dom.deliveryHud.classList.remove("is-hidden");
     dom.deliveryTime.textContent = `${remaining} 分钟`;
