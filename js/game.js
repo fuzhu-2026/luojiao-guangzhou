@@ -7645,7 +7645,18 @@
     metroState: () => (window.Interior3D ? Interior3D.getMetroState() : {}),
     interiorInfo: () => ({ mode: interiorMode, poi: interiorPoi ? interiorPoi.id : null, pos: { x: interiorPos.x, y: interiorPos.y } }),
     setRunToggle: (v) => { runToggle = !!v; },
-    step: (t) => loop(t),
+    // 纯步进：不经过自注册 rAF 的 loop，避免每次调用裂变出一条并发主循环
+    step: (t) => {
+      const now = typeof t === "number" ? t : performance.now();
+      if (!gameStarted || !worldVisible) { lastFrame = now; return; }
+      const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+      lastFrame = now;
+      M.updateAmbient(dt);
+      if (isWorldActive()) updateGame(dt);
+      updateCamera(dt);
+      drawScene(now);
+      lastFrameDt = dt;
+    },
     look: (dx, dy) => applyLook(dx, dy),
     openPoi: (id) => { const p = POI_BY_ID[id]; if (p) handlePoi(p); },
     beginNewGame,
