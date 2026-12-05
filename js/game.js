@@ -4595,6 +4595,15 @@
       showToast("车费不够", "先想办法赚一点。", "info");
       return;
     }
+    // 跑腿有单时先确认转场时间不会吃掉交付剩余时间（转场期间 isWorldActive 为 false，玩家无预警）
+    if (state.activeDelivery) {
+      const buffer = 15;
+      const remaining = remainingDeliveryMinutes(state.activeDelivery);
+      if (remaining <= route.minutes + buffer) {
+        showToast("赶不上交单", `坐这班车要 ${route.minutes} 分钟，跑腿单只剩 ${Math.max(0, Math.ceil(remaining))} 分钟，别冒这个险。`, "info");
+        return;
+      }
+    }
     if (transitioning) return;
     const fromName = stop.name;
     const toName = route.stop.name;
