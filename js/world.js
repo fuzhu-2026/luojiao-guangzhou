@@ -27,6 +27,9 @@
   let groundCanvas = null;
   let minimapBase = null;
   let minimapHalo = null;
+  // 小地图重绘节流状态（详见 drawMinimap）
+  let minimapLastAt = 0;
+  let minimapLastSig = "";
   let built = false;
   let ambient = null;
   let jmTransform = null;
@@ -413,10 +416,33 @@
 
   function islandAt(x, y) {
     const geo = ensureRiverGeometry();
-    for (let i = 0; i < geo.islands.length; i++) {
-      if (pointInPolygon(x, y, geo.islands[i].pts)) return geo.islands[i];
+    const islands = geo.islands;
+    for (let i = 0; i < islands.length; i++) {
+      const isl = islands[i];
+      // 先用包围盒快速排除（islandAt 在水/碰撞热点路径上，每帧被 crowd 等调用数百次；
+      // 直接对每个岛做逐边点在多边形测试成本高，多数查询离岛很远）。
+      const b = islandBBox(isl);
+      if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
+      if (pointInPolygon(x, y, isl.pts)) return isl;
     }
     return null;
+  }
+
+  // 岛多边形包围盒（惰性缓存，只算一次）
+  function islandBBox(isl) {
+    if (isl._bbox) return isl._bbox;
+    const pts = isl.pts || [];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (!p) continue;
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minY) minY = p[1];
+      if (p[1] > maxY) maxY = p[1];
+    }
+    isl._bbox = [minX, minY, maxX, maxY];
+    return isl._bbox;
   }
 
   // 折线最近点（投影 + 局部半宽 / 法线），供桥梁与河岸使用
@@ -4191,30 +4217,98 @@
     return out;
   }
 
+  // 夜间光晕 sprite 缓存（性能）：
+  // 光晕的径向渐变形状与相机/位置无关，只有中心位置、半径、整体透明度逐帧变化。
+  // 预渲染成离屏 sprite 后每帧只 drawImage（原实现每个光点每帧 createRadialGradient，
+  // 是 2D 夜间绘制的主要分配/CPU 来源）。
+  let glowSpriteMap = null;
+  let warmHaloSprite = null;
+  const warmWindowStyles = [];
+  const coolWindowStyles = [];
+
+  function glowColorWithAlpha(color, a) {
+    return String(color).replace(/[\d.]+\)\s*$/, a + ")");
+  }
+
+  function radialGlowSprite(size, stops) {
+    const cv = document.createElement("canvas");
+    cv.width = size;
+    cv.height = size;
+    const c = cv.getContext("2d");
+    const half = size / 2;
+    const grad = c.createRadialGradient(half, half, 1, half, half, half);
+    stops.forEach(s => grad.addColorStop(s[0], s[1]));
+    c.fillStyle = grad;
+    c.fillRect(0, 0, size, size);
+    return cv;
+  }
+
+  function glowSprite(color) {
+    if (!glowSpriteMap) glowSpriteMap = new Map();
+    let cv = glowSpriteMap.get(color);
+    if (!cv) {
+      cv = radialGlowSprite(256, [
+        [0, glowColorWithAlpha(color, 0.14)],
+        [0.42, glowColorWithAlpha(color, 0.045)],
+        [1, glowColorWithAlpha(color, 0)]
+      ]);
+      glowSpriteMap.set(color, cv);
+    }
+    return cv;
+  }
+
+  function getWarmHaloSprite() {
+    if (!warmHaloSprite) {
+      warmHaloSprite = radialGlowSprite(128, [
+        [0, "rgba(250,194,111,0.22)"],
+        [0.5, "rgba(238,177,97,0.06)"],
+        [1, "rgba(238,177,97,0)"]
+      ]);
+    }
+    return warmHaloSprite;
+  }
+
+  // 窗户灯光 fillStyle 按 alpha（0.01 量化）分桶缓存：原实现每点每帧用模板字符串
+  // 新建 rgba 字符串；这里复用固定字符串，避免每帧 ~1100 次字符串分配。
+  function windowGlowStyle(warm, alpha) {
+    const k = Math.max(0, Math.min(95, Math.round(alpha * 100)));
+    const arr = warm ? warmWindowStyles : coolWindowStyles;
+    let s = arr[k];
+    if (!s) {
+      const a = k / 100;
+      s = warm ? "rgba(255,201,112," + a + ")" : "rgba(233,233,192," + (a * 0.9) + ")";
+      arr[k] = s;
+    }
+    return s;
+  }
+
   function drawNightGlow(g, camera, zoom, viewW, viewH, nightAmount) {
     if (nightAmount <= 0.03) return;
     const glowPoints = nightGlowPoints();
     g.save();
     g.globalCompositeOperation = "screen";
-    glowPoints.forEach(p => {
+    // 地标大光晕：sprite 按当前半径缩放，整体透明度 = nightAmount（与原逐帧渐变 alpha 线性等价）
+    for (let i = 0; i < glowPoints.length; i++) {
+      const p = glowPoints[i];
       const sx = (p[0] - camera.x) * zoom + viewW / 2;
       const sy = (p[1] - camera.y) * zoom + viewH / 2;
-      if (sx < -180 || sy < -180 || sx > viewW + 180 || sy > viewH + 180) return;
+      if (sx < -180 || sy < -180 || sx > viewW + 180 || sy > viewH + 180) continue;
       const r = p[2] * zoom * (0.55 + nightAmount * 0.55);
-      const grad = g.createRadialGradient(sx, sy, 1, sx, sy, r);
-      grad.addColorStop(0, p[3].replace("1)", `${0.14 * nightAmount})`));
-      grad.addColorStop(0.42, p[3].replace("1)", `${0.045 * nightAmount})`));
-      grad.addColorStop(1, p[3].replace("1)", "0)"));
-      g.fillStyle = grad;
-      g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill();
-    });
-    // thousands of little windows become a field of city lights
-    nightPoints.forEach((p, index) => {
+      if (r <= 0.5) continue;
+      const sprite = glowSprite(p[3]);
+      g.globalAlpha = nightAmount;
+      g.drawImage(sprite, sx - r, sy - r, r * 2, r * 2);
+    }
+    g.globalAlpha = 1;
+    // 窗户灯光：细碎点，仍是 fillRect（这里每帧上千次，保持最小状态切换）
+    const halo = getWarmHaloSprite();
+    for (let index = 0; index < nightPoints.length; index++) {
+      const p = nightPoints[index];
       const sx = (p.x - camera.x) * zoom + viewW / 2;
       const sy = (p.y - camera.y) * zoom + viewH / 2;
-      if (sx < -12 || sy < -12 || sx > viewW + 12 || sy > viewH + 12) return;
+      if (sx < -12 || sy < -12 || sx > viewW + 12 || sy > viewH + 12) continue;
       const alpha = Math.min(0.95, (p.lamp ? 0.8 : p.tall ? 0.72 : 0.52) * p.bright * nightAmount);
-      g.fillStyle = p.warm ? `rgba(255,201,112,${alpha})` : `rgba(233,233,192,${alpha * 0.9})`;
+      g.fillStyle = windowGlowStyle(p.warm, alpha);
       if (p.tall && !p.lamp) {
         g.fillRect(sx, sy, p.size * 1.3, p.size * 3);
       } else {
@@ -4223,15 +4317,12 @@
       if (p.lamp || p.bright > 0.55) {
         const r = (p.lamp ? 18 : 8) * Math.max(0.75, Math.min(1.2, zoom));
         if (p.lamp || (index + Math.floor(p.x)) % 3 === 0) {
-          const halo = g.createRadialGradient(sx, sy, 0.5, sx, sy, r);
-          halo.addColorStop(0, `rgba(250,194,111,${0.22 * nightAmount})`);
-          halo.addColorStop(0.5, `rgba(238,177,97,${0.06 * nightAmount})`);
-          halo.addColorStop(1, "rgba(238,177,97,0)");
-          g.fillStyle = halo;
-          g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill();
+          g.globalAlpha = nightAmount;
+          g.drawImage(halo, sx - r, sy - r, r * 2, r * 2);
+          g.globalAlpha = 1;
         }
       }
-    });
+    }
     g.restore();
   }
 
@@ -4431,6 +4522,20 @@
 
   function drawMinimap(canvas, state, player, camera, zoom, questTarget, viewYaw) {
     if (!minimapBase) return;
+    // 节流（性能）：updateHUD 每 0.1s 调用一次；玩家位置 / 任务目标 / 缩放 /
+    // 朝向都没有变化时，按约 6.7Hz（150ms）重绘缩略图即可——原实现每次 HUD
+    // 刷新都全量重画（底图 + 见闻点 + 活路点 + 交付点 + 视野框 + 呼吸光环）。
+    const nowMs = performance.now();
+    if (player) {
+      const sig = (questTarget ? questTarget.id : "") + "|" +
+        (state.activeDelivery ? state.activeDelivery.deliveries : "") + "|" +
+        Math.round(zoom * 100) + "|" +
+        (typeof viewYaw === "number" ? Math.round(viewYaw * 20) : "x") + "|" +
+        Math.round(player.x) + "," + Math.round(player.y);
+      if (nowMs - minimapLastAt < 150 && sig === minimapLastSig) return;
+      minimapLastAt = nowMs;
+      minimapLastSig = sig;
+    }
     const g = canvas.getContext("2d");
     g.clearRect(0, 0, canvas.width, canvas.height);
     g.drawImage(minimapBase, 0, 0);
@@ -4554,8 +4659,14 @@
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cw = Math.max(240, rect.width);
     const ch = Math.max(200, rect.height);
-    canvas.width = Math.round(cw * dpr);
-    canvas.height = Math.round(ch * dpr);
+    // 只在尺寸变化时重设 canvas.width/height：赋值同尺寸也会重建画布后备缓冲
+    // （手账拖拽时每帧重绘会反复分配/清空，改为尺寸不变时只 clearRect）。
+    const pxW = Math.round(cw * dpr);
+    const pxH = Math.round(ch * dpr);
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      canvas.width = pxW;
+      canvas.height = pxH;
+    }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, cw, ch);
     g.fillStyle = "#d8cfba";
@@ -4606,13 +4717,32 @@
     if (!baseCanvas) return;
     const vw = width || g.canvas.width / (window.devicePixelRatio || 1);
     const vh = height || g.canvas.height / (window.devicePixelRatio || 1);
-    g.save();
-    g.translate(vw / 2, vh / 2);
-    g.scale(zoom, zoom);
-    g.translate(-cam.x, -cam.y);
+    const z = zoom || 1;
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = "high";
-    g.drawImage(baseCanvas, 0, 0, W, H);
+    // 只绘制视口覆盖的底图区域：原实现每帧把整张底图（BASE_RENDER_SCALE=1.75，
+    // 即 5600×3850）缩放后 drawImage，视野小时绝大多像素被裁掉但仍参与采样。
+    // 这里按视口换算源矩形（四周留 4 世界单位余量），屏幕坐标与原来严格一致。
+    const halfW = vw / z / 2, halfH = vh / z / 2;
+    const margin = 4;
+    const x0 = Math.max(0, cam.x - halfW - margin);
+    const y0 = Math.max(0, cam.y - halfH - margin);
+    const x1 = Math.min(W, cam.x + halfW + margin);
+    const y1 = Math.min(H, cam.y + halfH + margin);
+    if (x1 > x0 && y1 > y0) {
+      const bs = baseCanvas.width / W;
+      g.drawImage(
+        baseCanvas,
+        x0 * bs, y0 * bs, (x1 - x0) * bs, (y1 - y0) * bs,
+        (x0 - cam.x) * z + vw / 2, (y0 - cam.y) * z + vh / 2,
+        (x1 - x0) * z, (y1 - y0) * z
+      );
+    }
+    // world-space dynamic layer（环境车流/行人/船/鸟）
+    g.save();
+    g.translate(vw / 2, vh / 2);
+    g.scale(z, z);
+    g.translate(-cam.x, -cam.y);
     drawAmbient(g, timeInfo, timeInfo && timeInfo.night > 0.5);
     g.restore();
   }
@@ -5370,6 +5500,33 @@
     return cellToWorld(c.cx, c.cy);
   }
 
+  // 导航网格大缓冲区模块级复用：
+  // markReachable / findPath 每次调用原实现都新建 4 个 total 大小（约 44 万格）的
+  // TypedArray（合计 MB 级），启动与点选寻路时造成瞬时分配与 GC 抖动。
+  // 这里按 total 尺寸复用，用前 fill 重置，语义不变。
+  let navReachBuf = null, navReachQueue = null, navReachCap = 0;
+  let navSearchG = null, navSearchF = null, navSearchFrom = null, navSearchClosed = null, navSearchCap = 0;
+
+  function ensureNavReachBuffers(total) {
+    if (navReachCap !== total) {
+      navReachBuf = new Uint8Array(total);
+      navReachQueue = new Int32Array(total);
+      navReachCap = total;
+    } else {
+      navReachBuf.fill(0);
+    }
+  }
+
+  function ensureNavSearchBuffers(total) {
+    if (navSearchCap !== total) {
+      navSearchG = new Float32Array(total);
+      navSearchF = new Float32Array(total);
+      navSearchFrom = new Int32Array(total);
+      navSearchClosed = new Uint8Array(total);
+      navSearchCap = total;
+    }
+  }
+
   function markReachable(x, y) {
     if (!nav) return 0;
     const start = findNearestFreeCell(
@@ -5378,8 +5535,10 @@
       30
     );
     if (!start) return 0;
-    const reachable = new Uint8Array(nav.w * nav.h);
-    const queue = new Int32Array(nav.w * nav.h);
+    const total = nav.w * nav.h;
+    ensureNavReachBuffers(total);
+    const reachable = navReachBuf;
+    const queue = navReachQueue;
     let head = 0;
     let tail = 0;
     const startIdx = start.cy * nav.w + start.cx;
@@ -5468,14 +5627,21 @@
         : cellToWorld(tc.cx, tc.cy);
       return { points: [pt], distance: Math.hypot(pt.x - startX, pt.y - startY), snapped: !isWalkable(targetX, targetY, PLAYER_RADIUS) };
     }
-    const gScore = new Float32Array(total);
+    // 搜索缓冲区模块级复用（gScore/fScore/cameFrom/closed 合计约 4.4MB/次），
+    // 避免每次点选寻路都新建 TypedArray 造成 GC 抖动。
+    ensureNavSearchBuffers(total);
+    const gScore = navSearchG;
+    const fScore = navSearchF;
+    const cameFrom = navSearchFrom;
+    const closed = navSearchClosed;
     gScore.fill(Infinity);
-    const fScore = new Float32Array(total);
     fScore.fill(Infinity);
-    const cameFrom = new Int32Array(total);
     cameFrom.fill(-1);
-    const closed = new Uint8Array(total);
+    closed.fill(0);
+    // 二叉堆：只存格子索引 + 入堆时的 f 快照（原实现每个节点 new 一个 {idx,f}
+    // 对象，探索量大时产生大量临时对象；改为两个数字数组，排序行为与原来一致）。
     const openHeap = [];
+    const openF = [];
     const heuristic = (idx) => {
       const x = idx % nav.w;
       const y = (idx - x) / nav.w;
@@ -5486,28 +5652,33 @@
     const pushOpen = (idx) => {
       const f = fScore[idx];
       let i = openHeap.length;
-      openHeap.push({ idx, f });
+      openHeap.push(idx);
+      openF.push(f);
       while (i > 0) {
         const parent = (i - 1) >> 1;
-        if (openHeap[parent].f <= openHeap[i].f) break;
-        [openHeap[parent], openHeap[i]] = [openHeap[i], openHeap[parent]];
+        if (openF[parent] <= openF[i]) break;
+        const ti = openHeap[parent]; openHeap[parent] = openHeap[i]; openHeap[i] = ti;
+        const tf = openF[parent]; openF[parent] = openF[i]; openF[i] = tf;
         i = parent;
       }
     };
     const popOpen = () => {
       const top = openHeap[0];
       const last = openHeap.pop();
-      if (openHeap.length && last) {
+      const lastF = openF.pop();
+      if (openHeap.length && last !== undefined) {
         openHeap[0] = last;
+        openF[0] = lastF;
         let i = 0;
         while (true) {
           const l = i * 2 + 1;
           const r = l + 1;
           let small = i;
-          if (l < openHeap.length && openHeap[l].f < openHeap[small].f) small = l;
-          if (r < openHeap.length && openHeap[r].f < openHeap[small].f) small = r;
+          if (l < openHeap.length && openF[l] < openF[small]) small = l;
+          if (r < openHeap.length && openF[r] < openF[small]) small = r;
           if (small === i) break;
-          [openHeap[i], openHeap[small]] = [openHeap[small], openHeap[i]];
+          const ti = openHeap[i]; openHeap[i] = openHeap[small]; openHeap[small] = ti;
+          const tf = openF[i]; openF[i] = openF[small]; openF[small] = tf;
           i = small;
         }
       }
@@ -5523,8 +5694,7 @@
     let found = false;
     let guard = 0;
     while (openHeap.length && guard++ < 260000) {
-      const node = popOpen();
-      const idx = node.idx;
+      const idx = popOpen();
       if (closed[idx]) continue;
       closed[idx] = 1;
       if (idx === goalIdx) { found = true; break; }
